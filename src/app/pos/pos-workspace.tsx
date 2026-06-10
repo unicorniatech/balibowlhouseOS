@@ -8,7 +8,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { type PosProduct } from "@/domains/pos/pos-data";
-import { formatMxCurrency, usePosStore } from "@/store/pos-store";
+import {
+  loadOperationalSnapshot,
+  persistCashShift,
+  persistOperationalOrder,
+  persistPaymentVerification,
+  type PersistedOperationalSnapshot,
+} from "@/server/actions/operational-persistence";
+import { formatMxCurrency, usePosStore, type PosPayment } from "@/store/pos-store";
 
 const categories: Array<PosProduct["category"] | "Todo"> = ["Todo", "Bowls", "Bebidas", "Extras"];
 
@@ -37,9 +44,10 @@ function MiniQr({ label, url }: { label: string; url: string }) {
 
 type PosWorkspaceProps = {
   demoMode?: "spei" | "verified";
+  initialSnapshot?: PersistedOperationalSnapshot | null;
 };
 
-export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
+export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
   const [builder, setBuilder] = useState({
     base: builderOptions.base[0],
     protein: builderOptions.protein[0],
@@ -69,6 +77,10 @@ export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
     markPrintJobPrinted,
     resetDemo,
     seedDemoOrder,
+    hydratePersistedSnapshot,
+    persistenceMode,
+    lastPersistenceMessage,
+    setPersistenceResult,
   } = usePosStore();
   const seededDemoRef = useRef(false);
   const visibleCatalog = selectedCategory === "Todo" ? catalog : catalog.filter((product) => product.category === selectedCategory);
@@ -85,6 +97,10 @@ export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
         table: tables.find((table) => table.id === selectedOrder.tableId),
       }
     : null;
+
+  useEffect(() => {
+    if (initialSnapshot) hydratePersistedSnapshot(initialSnapshot);
+  }, [hydratePersistedSnapshot, initialSnapshot]);
 
   useEffect(() => {
     if (!demoMode || seededDemoRef.current) return;
@@ -106,6 +122,45 @@ export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
     });
   }
 
+  async function openShiftAndPersist(openingAmount: number) {
+    openCashShift(openingAmount);
+    const shift = usePosStore.getState().cashShift;
+    const result = await persistCashShift(shift);
+    setPersistenceResult(result.mode === "prisma" ? "prisma" : "local", result.message);
+  }
+
+  async function checkoutAndPersist(method: PosPayment["method"]) {
+    checkout(method);
+    const state = usePosStore.getState();
+    const order = state.orders.find((item) => item.id === state.selectedOrderId) ?? state.orders[0];
+    if (!order) return;
+    const result = await persistOperationalOrder({
+      order,
+      stationTickets: state.stationTickets.filter((ticket) => ticket.orderId === order.id),
+      printJob: state.printJobs.find((job) => job.orderId === order.id),
+      cashShift: state.cashShift,
+    });
+    setPersistenceResult(result.mode === "prisma" ? "prisma" : "local", result.message);
+  }
+
+  async function verifySpeiAndPersist(orderId: string) {
+    verifySpeiPayment(orderId);
+    const order = usePosStore.getState().orders.find((item) => item.id === orderId);
+    if (!order) return;
+    const result = await persistPaymentVerification(orderId, order.payment);
+    setPersistenceResult(result.mode === "prisma" ? "prisma" : "local", result.message);
+  }
+
+  async function refreshPersistedData() {
+    const snapshot = await loadOperationalSnapshot();
+    if (!snapshot) {
+      setPersistenceResult("local", "DB no disponible; se conserva operación local.");
+      return;
+    }
+    hydratePersistedSnapshot(snapshot);
+    setPersistenceResult("prisma", "Snapshot Prisma cargado.");
+  }
+
   return (
     <main className="min-h-screen bg-background px-4 py-4 text-foreground md:px-6" data-testid="pos-workspace">
       <div className="mx-auto flex w-full max-w-7xl flex-col gap-4">
@@ -116,13 +171,22 @@ export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
           </div>
           <div className="flex flex-wrap gap-2">
             <Badge variant={openShift ? "secondary" : "outline"}>{openShift ? "Caja abierta" : "Caja cerrada"}</Badge>
+            <Badge variant={persistenceMode === "prisma" ? "default" : "outline"}>
+              {persistenceMode === "prisma" ? "Prisma" : "Offline local"}
+            </Badge>
             <Badge variant="outline">{orders.length} pedidos locales</Badge>
             <Badge variant="outline">{queuedPrintJobs.length} prints en cola</Badge>
+            <Button type="button" variant="secondary" onClick={refreshPersistedData}>
+              Cargar DB
+            </Button>
             <Button type="button" variant="ghost" data-testid="reset-pos" onClick={resetDemo}>
               Reiniciar demo
             </Button>
           </div>
         </header>
+        {lastPersistenceMessage ? (
+          <div className="rounded-md border border-border bg-card px-4 py-3 text-xs text-muted-foreground">{lastPersistenceMessage}</div>
+        ) : null}
 
         <section className="grid gap-4 lg:grid-cols-[1.25fr_0.85fr_0.9fr]">
           <div className="space-y-4">
@@ -294,7 +358,7 @@ export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
               </div>
 
               <div className="grid gap-2 sm:grid-cols-2">
-                <Button type="button" data-testid="checkout-cash" onClick={() => checkout("CASH")} disabled={!openShift || cart.length === 0}>
+                <Button type="button" data-testid="checkout-cash" onClick={() => checkoutAndPersist("CASH")} disabled={!openShift || cart.length === 0}>
                   <Banknote className="size-4" />
                   Efectivo
                 </Button>
@@ -302,7 +366,7 @@ export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
                   type="button"
                   variant="secondary"
                   data-testid="checkout-spei"
-                  onClick={() => checkout("SPEI_TRANSFER")}
+                  onClick={() => checkoutAndPersist("SPEI_TRANSFER")}
                   disabled={!openShift || cart.length === 0}
                 >
                   <WalletCards className="size-4" />
@@ -326,7 +390,16 @@ export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
                       <p className="font-mono text-xl">{formatMxCurrency(cashShift.openingAmount)}</p>
                       <p className="mt-1 text-xs text-muted-foreground">{new Date(cashShift.openedAt).toLocaleString("es-MX")}</p>
                     </div>
-                    <Button type="button" variant="secondary" onClick={closeCashShift} className="w-full">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={async () => {
+                        closeCashShift();
+                        const result = await persistCashShift(usePosStore.getState().cashShift);
+                        setPersistenceResult(result.mode === "prisma" ? "prisma" : "local", result.message);
+                      }}
+                      className="w-full"
+                    >
                       Cerrar caja
                     </Button>
                   </>
@@ -340,7 +413,7 @@ export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
                           type="button"
                           variant="secondary"
                           data-testid={`open-shift-${amount}`}
-                          onClick={() => openCashShift(amount)}
+                          onClick={() => openShiftAndPersist(amount)}
                         >
                           {formatMxCurrency(amount)}
                         </Button>
@@ -366,7 +439,7 @@ export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
                           <p className="font-medium">{order.payment.reference}</p>
                           <p className="text-xs text-muted-foreground">{formatMxCurrency(order.total)}</p>
                         </div>
-                        <Button type="button" variant="secondary" data-testid="verify-spei" onClick={() => verifySpeiPayment(order.id)}>
+                        <Button type="button" variant="secondary" data-testid="verify-spei" onClick={() => verifySpeiAndPersist(order.id)}>
                           <CheckCircle2 className="size-4" />
                           Confirmar
                         </Button>

@@ -1,3 +1,4 @@
+import { loadOperationalSnapshot } from "@/server/actions/operational-persistence";
 import { CustomerDisplay } from "@/components/domain/customer-display";
 
 type CustomerDisplayPageProps = {
@@ -6,5 +7,6 @@ type CustomerDisplayPageProps = {
 
 export default async function CustomerDisplayPage({ searchParams }: CustomerDisplayPageProps) {
   const params = await searchParams;
-  return <CustomerDisplay demoMode={params?.demo === "flow"} />;
+  const initialSnapshot = await loadOperationalSnapshot();
+  return <CustomerDisplay demoMode={params?.demo === "flow"} initialSnapshot={initialSnapshot} />;
 }

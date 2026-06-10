@@ -39,6 +39,16 @@ Construir operación interna:
 - BeverageTicket visual.
 - Bowl Builder MVP sin inventario real.
 
+## Phase 1C
+
+Persistencia operativa sin APIs externas:
+
+- Server Actions con Prisma.
+- Fallback local/offline en Zustand.
+- Snapshot persistido para pantallas operativas.
+- Corte operativo.
+- Customer Display para TV.
+
 ## Phase 2
 
 Activar inventario:

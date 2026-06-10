@@ -31,6 +31,14 @@
 - Bowl Builder MVP. Implementado sin inventario real.
 - Reimpresión mock. Pendiente.
 
+## Phase 1C - Persistencia Operativa Prisma
+
+- Server Actions para persistir Order, OrderItem, Payment, KitchenTicket, KitchenTicketItem y PrintJob. Implementado.
+- CashShift, CashMovement y PaymentVerification SPEI. Implementado con fallback local.
+- Carga de snapshot persistido en POS, KDS, Barra y Customer Display. Implementado.
+- Corte operativo: efectivo, SPEI, pedidos, tickets cocina/barra y prints. Implementado.
+- Customer Display modo TV con columnas Preparando/Listos y fullscreen. Implementado.
+
 ## Phase 2 - Inventario, Recetas y Producción
 
 - Consumo automático por venta.

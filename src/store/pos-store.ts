@@ -74,6 +74,8 @@ type PosState = {
   stationTickets: StationTicket[];
   printJobs: PosPrintJob[];
   selectedOrderId: string | null;
+  persistenceMode: "local" | "prisma";
+  lastPersistenceMessage: string | null;
   setCategory: (category: PosState["selectedCategory"]) => void;
   selectTable: (tableId: string) => void;
   addProduct: (product: PosProduct) => void;
@@ -89,6 +91,13 @@ type PosState = {
   markOrderDelivered: (orderId: string) => void;
   resetDemo: () => void;
   seedDemoOrder: (status: "spei" | "verified") => void;
+  hydratePersistedSnapshot: (snapshot: {
+    orders: PosOrder[];
+    stationTickets: StationTicket[];
+    printJobs: PosPrintJob[];
+    cashShift: CashShiftState | null;
+  }) => void;
+  setPersistenceResult: (mode: "local" | "prisma", message: string) => void;
 };
 
 function createId(prefix: string) {
@@ -150,6 +159,8 @@ export const usePosStore = create<PosState>()(
       stationTickets: [],
       printJobs: [],
       selectedOrderId: null,
+      persistenceMode: "local",
+      lastPersistenceMessage: null,
       setCategory: (category) => set({ selectedCategory: category }),
       selectTable: (tableId) => set({ selectedTableId: tableId }),
       addProduct: (product) =>
@@ -292,6 +303,8 @@ export const usePosStore = create<PosState>()(
           stationTickets: [],
           printJobs: [],
           selectedOrderId: null,
+          persistenceMode: "local",
+          lastPersistenceMessage: "Demo reiniciado localmente.",
         }),
       seedDemoOrder: (status) => {
         const orderId = createId("order_demo");
@@ -356,8 +369,30 @@ export const usePosStore = create<PosState>()(
             },
           ],
           selectedOrderId: orderId,
+          persistenceMode: "local",
+          lastPersistenceMessage: "Demo cargado en estado local.",
         });
       },
+      hydratePersistedSnapshot: (snapshot) =>
+        set((state) => {
+          if (state.orders.length > 0 || snapshot.orders.length === 0) {
+            return {
+              persistenceMode: snapshot.orders.length > 0 ? "prisma" : state.persistenceMode,
+              lastPersistenceMessage:
+                snapshot.orders.length > 0 ? "Datos persistidos disponibles; se conserva estado local activo." : state.lastPersistenceMessage,
+            };
+          }
+          return {
+            orders: snapshot.orders,
+            stationTickets: snapshot.stationTickets,
+            printJobs: snapshot.printJobs,
+            cashShift: snapshot.cashShift,
+            selectedOrderId: snapshot.orders[0]?.id ?? null,
+            persistenceMode: "prisma",
+            lastPersistenceMessage: "Datos cargados desde Prisma.",
+          };
+        }),
+      setPersistenceResult: (mode, message) => set({ persistenceMode: mode, lastPersistenceMessage: message }),
     }),
     {
       name: "balibowlhouse.pos.phase1a",
@@ -370,6 +405,8 @@ export const usePosStore = create<PosState>()(
         stationTickets: state.stationTickets,
         printJobs: state.printJobs,
         selectedOrderId: state.selectedOrderId,
+        persistenceMode: state.persistenceMode,
+        lastPersistenceMessage: state.lastPersistenceMessage,
       }),
     },
   ),

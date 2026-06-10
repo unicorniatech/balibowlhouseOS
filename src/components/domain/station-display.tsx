@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { nextStatus, operationalStatuses, statusLabel, statusTone } from "@/domains/operations/status";
+import { persistStationTicketStatus, type PersistedOperationalSnapshot } from "@/server/actions/operational-persistence";
 import { formatMxCurrency, type StationTicket, usePosStore } from "@/store/pos-store";
 
 type StationDisplayProps = {
@@ -15,14 +16,25 @@ type StationDisplayProps = {
   title: string;
   description: string;
   demoMode?: boolean;
+  initialSnapshot?: PersistedOperationalSnapshot | null;
 };
 
 function StationIcon({ station }: { station: StationTicket["station"] }) {
   return station === "KITCHEN" ? <CookingPot className="size-5" /> : <CupSoda className="size-5" />;
 }
 
-export function StationDisplay({ station, title, description, demoMode }: StationDisplayProps) {
-  const { orders, stationTickets, updateStationTicketStatus, seedDemoOrder, resetDemo } = usePosStore();
+export function StationDisplay({ station, title, description, demoMode, initialSnapshot }: StationDisplayProps) {
+  const {
+    orders,
+    stationTickets,
+    updateStationTicketStatus,
+    seedDemoOrder,
+    resetDemo,
+    hydratePersistedSnapshot,
+    setPersistenceResult,
+    lastPersistenceMessage,
+    persistenceMode,
+  } = usePosStore();
   const seededDemoRef = useRef(false);
   const tickets = stationTickets.filter((ticket) => ticket.station === station);
   const activeTickets = tickets.filter((ticket) => ticket.status !== "DELIVERED");
@@ -33,10 +45,20 @@ export function StationDisplay({ station, title, description, demoMode }: Statio
   }
 
   useEffect(() => {
+    if (initialSnapshot) hydratePersistedSnapshot(initialSnapshot);
+  }, [hydratePersistedSnapshot, initialSnapshot]);
+
+  useEffect(() => {
     if (!demoMode || seededDemoRef.current) return;
     seededDemoRef.current = true;
     seedDemoOrder("verified");
   }, [demoMode, seedDemoOrder]);
+
+  async function updateStatus(ticketId: string, status: StationTicket["status"]) {
+    updateStationTicketStatus(ticketId, status);
+    const result = await persistStationTicketStatus(ticketId, status);
+    setPersistenceResult(result.mode === "prisma" ? "prisma" : "local", result.message);
+  }
 
   return (
     <main className="min-h-screen bg-background px-4 py-4 text-foreground md:px-6" data-testid={`${station.toLowerCase()}-display`}>
@@ -62,11 +84,17 @@ export function StationDisplay({ station, title, description, demoMode }: Statio
             <Button type="button" variant="secondary" onClick={() => seedDemoOrder("verified")}>
               Cargar demo
             </Button>
+            <Badge variant={persistenceMode === "prisma" ? "default" : "outline"}>
+              {persistenceMode === "prisma" ? "Prisma" : "Offline local"}
+            </Badge>
             <Button type="button" variant="ghost" onClick={resetDemo}>
               Reiniciar
             </Button>
           </div>
         </header>
+        {lastPersistenceMessage ? (
+          <div className="rounded-md border border-border bg-card px-4 py-3 text-xs text-muted-foreground">{lastPersistenceMessage}</div>
+        ) : null}
 
         <section className="grid gap-3 md:grid-cols-4">
           {operationalStatuses.map((status) => (
@@ -130,7 +158,7 @@ export function StationDisplay({ station, title, description, demoMode }: Statio
                             key={status}
                             type="button"
                             variant={ticket.status === status ? "default" : "secondary"}
-                            onClick={() => updateStationTicketStatus(ticket.id, status)}
+                            onClick={() => updateStatus(ticket.id, status)}
                           >
                             {statusLabel[status]}
                           </Button>
@@ -138,7 +166,7 @@ export function StationDisplay({ station, title, description, demoMode }: Statio
                         <Button
                           type="button"
                           variant="default"
-                          onClick={() => updateStationTicketStatus(ticket.id, nextStatus[ticket.status])}
+                          onClick={() => updateStatus(ticket.id, nextStatus[ticket.status])}
                           disabled={ticket.status === "DELIVERED"}
                         >
                           Avanzar

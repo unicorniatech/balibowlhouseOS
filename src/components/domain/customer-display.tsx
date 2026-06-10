@@ -7,25 +7,47 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { statusLabel, statusTone } from "@/domains/operations/status";
+import { type PersistedOperationalSnapshot } from "@/server/actions/operational-persistence";
 import { formatMxCurrency, type OperationalStatus, usePosStore } from "@/store/pos-store";
 
 const customerSteps: OperationalStatus[] = ["PENDING", "PREPARING", "READY", "DELIVERED"];
 
 type CustomerDisplayProps = {
   demoMode?: boolean;
+  initialSnapshot?: PersistedOperationalSnapshot | null;
 };
 
-export function CustomerDisplay({ demoMode }: CustomerDisplayProps) {
-  const { orders, stationTickets, tables, markOrderDelivered, seedDemoOrder, resetDemo } = usePosStore();
+export function CustomerDisplay({ demoMode, initialSnapshot }: CustomerDisplayProps) {
+  const {
+    orders,
+    stationTickets,
+    tables,
+    markOrderDelivered,
+    seedDemoOrder,
+    resetDemo,
+    hydratePersistedSnapshot,
+    persistenceMode,
+    lastPersistenceMessage,
+  } = usePosStore();
   const seededDemoRef = useRef(false);
   const activeOrders = orders.filter((order) => order.status !== "DELIVERED");
+  const preparingOrders = orders.filter((order) => order.status === "PENDING" || order.status === "PREPARING");
+  const readyOrders = orders.filter((order) => order.status === "READY");
   const deliveredOrders = orders.filter((order) => order.status === "DELIVERED");
+
+  useEffect(() => {
+    if (initialSnapshot) hydratePersistedSnapshot(initialSnapshot);
+  }, [hydratePersistedSnapshot, initialSnapshot]);
 
   useEffect(() => {
     if (!demoMode || seededDemoRef.current) return;
     seededDemoRef.current = true;
     seedDemoOrder("verified");
   }, [demoMode, seedDemoOrder]);
+
+  async function enterFullscreen() {
+    await document.documentElement.requestFullscreen?.();
+  }
 
   return (
     <main className="min-h-screen bg-background px-4 py-4 text-foreground md:px-6" data-testid="customer-display">
@@ -46,11 +68,58 @@ export function CustomerDisplay({ demoMode }: CustomerDisplayProps) {
             <Button type="button" variant="secondary" onClick={() => seedDemoOrder("verified")}>
               Cargar demo
             </Button>
+            <Button type="button" onClick={enterFullscreen}>
+              Modo fullscreen
+            </Button>
+            <Badge variant={persistenceMode === "prisma" ? "default" : "outline"}>
+              {persistenceMode === "prisma" ? "Prisma" : "Offline local"}
+            </Badge>
             <Button type="button" variant="ghost" onClick={resetDemo}>
               Reiniciar
             </Button>
           </div>
         </header>
+        {lastPersistenceMessage ? (
+          <div className="rounded-md border border-border bg-card px-4 py-3 text-xs text-muted-foreground">{lastPersistenceMessage}</div>
+        ) : null}
+
+        <section className="grid gap-4 lg:grid-cols-2">
+          <Card className="min-h-[260px]">
+            <CardHeader>
+              <CardTitle className="text-3xl tracking-normal">Preparando</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2">
+              {preparingOrders.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Sin pedidos en preparación.</p>
+              ) : (
+                preparingOrders.map((order) => (
+                  <div key={order.id} className="rounded-md border border-border bg-secondary/40 p-5">
+                    <p className="font-mono text-5xl font-semibold">#{order.id.slice(-4)}</p>
+                    <p className="mt-3 text-sm text-muted-foreground">{statusLabel[order.status]}</p>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="min-h-[260px] border-primary/40">
+            <CardHeader>
+              <CardTitle className="text-3xl tracking-normal text-primary">Listos</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2">
+              {readyOrders.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Los pedidos listos aparecerán aquí.</p>
+              ) : (
+                readyOrders.map((order) => (
+                  <div key={order.id} className="rounded-md border border-primary/40 bg-primary/15 p-5">
+                    <p className="font-mono text-5xl font-semibold text-primary">#{order.id.slice(-4)}</p>
+                    <p className="mt-3 text-sm text-primary">Pasa por tu pedido</p>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </section>
 
         <section className="grid gap-3 md:grid-cols-4">
           {customerSteps.map((status) => (

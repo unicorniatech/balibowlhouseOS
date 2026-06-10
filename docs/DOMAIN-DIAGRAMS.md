@@ -87,3 +87,20 @@ flowchart LR
   CostSnapshot --> ProductCost
   ProductCost --> Product
 ```
+
+## Persistencia operativa Phase 1C
+
+```mermaid
+flowchart LR
+  POS --> Zustand
+  Zustand --> ServerActions
+  ServerActions --> Prisma
+  Prisma --> Order
+  Prisma --> Payment
+  Prisma --> CashShift
+  Prisma --> KitchenTicket
+  Prisma --> PrintJob
+  Prisma --> OperationalCut
+  Prisma --> CustomerDisplay
+  ServerActions --> OfflineFallback
+```
