@@ -1,11 +1,17 @@
-import { ModulePlaceholder } from "@/components/shell/module-placeholder";
+import { StationDisplay } from "@/components/domain/station-display";
 
-export default function BeveragesPage() {
+type BeveragesPageProps = {
+  searchParams?: Promise<{ demo?: string }>;
+};
+
+export default async function BeveragesPage({ searchParams }: BeveragesPageProps) {
+  const params = await searchParams;
   return (
-    <ModulePlaceholder
+    <StationDisplay
+      station="BEVERAGE"
       title="Barra de Bebidas"
-      description="Estación explícita para bebidas, impresión separada y routing independiente del KDS."
-      items={["BeverageStation", "Tickets de barra", "Productos dual-route", "Cola offline"]}
+      description="Solo muestra productos ruteados a barra. Sus cambios de estado alimentan la pantalla cliente."
+      demoMode={params?.demo === "flow"}
     />
   );
 }

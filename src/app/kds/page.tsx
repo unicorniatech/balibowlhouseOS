@@ -1,11 +1,17 @@
-import { ModulePlaceholder } from "@/components/shell/module-placeholder";
+import { StationDisplay } from "@/components/domain/station-display";
 
-export default function KdsPage() {
+type KdsPageProps = {
+  searchParams?: Promise<{ demo?: string }>;
+};
+
+export default async function KdsPage({ searchParams }: KdsPageProps) {
+  const params = await searchParams;
   return (
-    <ModulePlaceholder
+    <StationDisplay
+      station="KITCHEN"
       title="Kitchen Display System"
-      description="Tickets de cocina, estados de preparación, prioridades y routing por estación."
-      items={["Pendiente", "Preparando", "Listo", "Consumo automático por receta"]}
+      description="Solo muestra productos ruteados a cocina. Sus cambios de estado actualizan la pantalla cliente."
+      demoMode={params?.demo === "flow"}
     />
   );
 }

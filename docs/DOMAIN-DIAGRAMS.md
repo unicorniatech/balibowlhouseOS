@@ -20,12 +20,15 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  Product --> RoutingRule
-  Category --> RoutingRule
-  RoutingRule --> KitchenStation
-  RoutingRule --> BeverageStation
-  OrderItem --> KitchenTicketItem
-  KitchenTicketItem --> KitchenTicket
+  POS --> Order
+  Order --> OrderItem
+  OrderItem --> RoutingRule
+  RoutingRule --> KitchenTicket
+  RoutingRule --> BeverageTicket
+  KitchenTicket --> KDS
+  BeverageTicket --> BeverageStation
+  KDS --> CustomerDisplay
+  BeverageStation --> CustomerDisplay
 ```
 
 ## Inventario y producción

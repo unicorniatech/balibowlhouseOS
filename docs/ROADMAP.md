@@ -24,10 +24,12 @@
 
 ## Phase 1B - KDS y Barra
 
-- Tickets por estación.
-- RoutingRule por producto/categoría.
-- Estados: pendiente, preparando, listo, entregado.
-- Reimpresión mock.
+- Tickets por estación. Implementado.
+- RoutingRule por `routeTarget` de producto. Implementado en mock local.
+- Estados: pendiente, preparando, listo, entregado. Implementado.
+- Customer Display consume estado agregado de cocina y barra. Implementado.
+- Bowl Builder MVP. Implementado sin inventario real.
+- Reimpresión mock. Pendiente.
 
 ## Phase 2 - Inventario, Recetas y Producción
 

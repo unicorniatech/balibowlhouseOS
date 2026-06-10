@@ -35,6 +35,9 @@ Construir operación interna:
 - RoutingRule.
 - Estados de pedido.
 - Customer Display.
+- KitchenTicket visual.
+- BeverageTicket visual.
+- Bowl Builder MVP sin inventario real.
 
 ## Phase 2
 

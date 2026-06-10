@@ -14,6 +14,18 @@ export type CartItem = {
   loyaltyPoints: number;
 };
 
+export type OperationalStatus = "PENDING" | "PREPARING" | "READY" | "DELIVERED";
+
+export type StationTicket = {
+  id: string;
+  orderId: string;
+  station: "KITCHEN" | "BEVERAGE";
+  status: OperationalStatus;
+  items: CartItem[];
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type CashShiftState = {
   id: string;
   status: "OPEN" | "CLOSED";
@@ -37,7 +49,7 @@ export type PosOrder = {
   total: number;
   loyaltyPoints: number;
   payment: PosPayment;
-  status: "CONFIRMED" | "PREPARING";
+  status: OperationalStatus;
   createdAt: string;
 };
 
@@ -59,6 +71,7 @@ type PosState = {
   cart: CartItem[];
   cashShift: CashShiftState | null;
   orders: PosOrder[];
+  stationTickets: StationTicket[];
   printJobs: PosPrintJob[];
   selectedOrderId: string | null;
   setCategory: (category: PosState["selectedCategory"]) => void;
@@ -72,6 +85,8 @@ type PosState = {
   checkout: (method: PosPayment["method"]) => void;
   verifySpeiPayment: (orderId: string) => void;
   markPrintJobPrinted: (printJobId: string) => void;
+  updateStationTicketStatus: (ticketId: string, status: OperationalStatus) => void;
+  markOrderDelivered: (orderId: string) => void;
   resetDemo: () => void;
   seedDemoOrder: (status: "spei" | "verified") => void;
 };
@@ -93,6 +108,35 @@ function cartPoints(cart: CartItem[]) {
   return cart.reduce((total, item) => total + item.loyaltyPoints * item.quantity, 0);
 }
 
+function stationItems(cart: CartItem[], station: StationTicket["station"]) {
+  return cart.filter((item) => item.routeTarget === station || item.routeTarget === "BOTH");
+}
+
+function createStationTickets(orderId: string, cart: CartItem[]): StationTicket[] {
+  const createdAt = nowIso();
+  return (["KITCHEN", "BEVERAGE"] as const)
+    .map((station) => ({
+      id: createId(station === "KITCHEN" ? "kitchen_ticket" : "beverage_ticket"),
+      orderId,
+      station,
+      status: "PENDING" as OperationalStatus,
+      items: stationItems(cart, station),
+      createdAt,
+      updatedAt: createdAt,
+    }))
+    .filter((ticket) => ticket.items.length > 0);
+}
+
+function aggregateOrderStatus(tickets: StationTicket[]): OperationalStatus {
+  if (tickets.length === 0) return "PENDING";
+  if (tickets.every((ticket) => ticket.status === "DELIVERED")) return "DELIVERED";
+  if (tickets.every((ticket) => ticket.status === "READY" || ticket.status === "DELIVERED")) return "READY";
+  if (tickets.some((ticket) => ticket.status === "PREPARING" || ticket.status === "READY" || ticket.status === "DELIVERED")) {
+    return "PREPARING";
+  }
+  return "PENDING";
+}
+
 export const usePosStore = create<PosState>()(
   persist(
     (set) => ({
@@ -103,6 +147,7 @@ export const usePosStore = create<PosState>()(
       cart: [],
       cashShift: null,
       orders: [],
+      stationTickets: [],
       printJobs: [],
       selectedOrderId: null,
       setCategory: (category) => set({ selectedCategory: category }),
@@ -181,9 +226,10 @@ export const usePosStore = create<PosState>()(
               status: method === "CASH" ? "VERIFIED" : "MANUAL_REVIEW",
               reference: method === "SPEI_TRANSFER" ? `SPEI-${orderId.slice(-6).toUpperCase()}` : undefined,
             },
-            status: method === "CASH" ? "PREPARING" : "CONFIRMED",
+            status: "PENDING",
             createdAt: nowIso(),
           };
+          const stationTickets = createStationTickets(orderId, state.cart);
           const printJob: PosPrintJob = {
             id: createId("print"),
             orderId,
@@ -195,6 +241,7 @@ export const usePosStore = create<PosState>()(
           };
           return {
             orders: [order, ...state.orders],
+            stationTickets: [...stationTickets, ...state.stationTickets],
             printJobs: [printJob, ...state.printJobs],
             selectedOrderId: orderId,
             cart: [],
@@ -204,13 +251,36 @@ export const usePosStore = create<PosState>()(
         set((state) => ({
           orders: state.orders.map((order) =>
             order.id === orderId
-              ? { ...order, payment: { ...order.payment, status: "VERIFIED" }, status: "PREPARING" }
+              ? { ...order, payment: { ...order.payment, status: "VERIFIED" }, status: "PENDING" }
               : order,
           ),
         })),
       markPrintJobPrinted: (printJobId) =>
         set((state) => ({
           printJobs: state.printJobs.map((job) => (job.id === printJobId ? { ...job, status: "PRINTED" } : job)),
+        })),
+      updateStationTicketStatus: (ticketId, status) =>
+        set((state) => {
+          const updatedTickets = state.stationTickets.map((ticket) =>
+            ticket.id === ticketId ? { ...ticket, status, updatedAt: nowIso() } : ticket,
+          );
+          const changedTicket = updatedTickets.find((ticket) => ticket.id === ticketId);
+          if (!changedTicket) return { stationTickets: updatedTickets };
+          const orderTickets = updatedTickets.filter((ticket) => ticket.orderId === changedTicket.orderId);
+          const nextOrderStatus = aggregateOrderStatus(orderTickets);
+          return {
+            stationTickets: updatedTickets,
+            orders: state.orders.map((order) =>
+              order.id === changedTicket.orderId ? { ...order, status: nextOrderStatus } : order,
+            ),
+          };
+        }),
+      markOrderDelivered: (orderId) =>
+        set((state) => ({
+          stationTickets: state.stationTickets.map((ticket) =>
+            ticket.orderId === orderId ? { ...ticket, status: "DELIVERED", updatedAt: nowIso() } : ticket,
+          ),
+          orders: state.orders.map((order) => (order.id === orderId ? { ...order, status: "DELIVERED" } : order)),
         })),
       resetDemo: () =>
         set({
@@ -219,6 +289,7 @@ export const usePosStore = create<PosState>()(
           cart: [],
           cashShift: null,
           orders: [],
+          stationTickets: [],
           printJobs: [],
           selectedOrderId: null,
         }),
@@ -257,9 +328,10 @@ export const usePosStore = create<PosState>()(
             status: status === "verified" ? "VERIFIED" : "MANUAL_REVIEW",
             reference: `SPEI-${orderId.slice(-6).toUpperCase()}`,
           },
-          status: status === "verified" ? "PREPARING" : "CONFIRMED",
-          createdAt: nowIso(),
-        };
+            status: "PENDING",
+            createdAt: nowIso(),
+          };
+        const stationTickets = createStationTickets(orderId, items);
         set({
           selectedCategory: "Todo",
           selectedTableId: "t1",
@@ -271,6 +343,7 @@ export const usePosStore = create<PosState>()(
             openedAt: nowIso(),
           },
           orders: [order],
+          stationTickets,
           printJobs: [
             {
               id: createId("print_demo"),
@@ -294,6 +367,7 @@ export const usePosStore = create<PosState>()(
         cart: state.cart,
         cashShift: state.cashShift,
         orders: state.orders,
+        stationTickets: state.stationTickets,
         printJobs: state.printJobs,
         selectedOrderId: state.selectedOrderId,
       }),

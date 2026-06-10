@@ -1,11 +1,10 @@
-import { ModulePlaceholder } from "@/components/shell/module-placeholder";
+import { CustomerDisplay } from "@/components/domain/customer-display";
 
-export default function CustomerDisplayPage() {
-  return (
-    <ModulePlaceholder
-      title="Pantalla Clientes"
-      description="Estados visibles para cliente: pendiente, preparando, listo y entregado."
-      items={["Pendiente", "Preparando", "Listo", "Entregado"]}
-    />
-  );
+type CustomerDisplayPageProps = {
+  searchParams?: Promise<{ demo?: string }>;
+};
+
+export default async function CustomerDisplayPage({ searchParams }: CustomerDisplayPageProps) {
+  const params = await searchParams;
+  return <CustomerDisplay demoMode={params?.demo === "flow"} />;
 }

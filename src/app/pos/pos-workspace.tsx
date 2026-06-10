@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useState } from "react";
 import { Banknote, CheckCircle2, Minus, Plus, Printer, QrCode, ReceiptText, RotateCcw, WalletCards } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,13 @@ import { type PosProduct } from "@/domains/pos/pos-data";
 import { formatMxCurrency, usePosStore } from "@/store/pos-store";
 
 const categories: Array<PosProduct["category"] | "Todo"> = ["Todo", "Bowls", "Bebidas", "Extras"];
+
+const builderOptions = {
+  base: ["Arroz sushi", "Mix verde", "Arroz integral"],
+  protein: ["Salmón", "Atún", "Tofu"],
+  topping: ["Mango", "Edamame", "Pepino"],
+  sauce: ["Ponzu", "Spicy mayo", "Ajonjolí"],
+} as const;
 
 function MiniQr({ label, url }: { label: string; url: string }) {
   return (
@@ -32,6 +40,12 @@ type PosWorkspaceProps = {
 };
 
 export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
+  const [builder, setBuilder] = useState({
+    base: builderOptions.base[0],
+    protein: builderOptions.protein[0],
+    topping: builderOptions.topping[0],
+    sauce: builderOptions.sauce[0],
+  });
   const {
     catalog,
     selectedCategory,
@@ -77,6 +91,20 @@ export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
     seededDemoRef.current = true;
     seedDemoOrder(demoMode);
   }, [demoMode, seedDemoOrder]);
+
+  function addBuilderBowl() {
+    addProduct({
+      id: `builder-${builder.base}-${builder.protein}-${builder.topping}-${builder.sauce}`.toLowerCase().replace(/\s+/g, "-"),
+      category: "Bowls",
+      name: "Arma tu Bowl",
+      description: `${builder.base}, ${builder.protein}, ${builder.topping}, ${builder.sauce}.`,
+      price: 199,
+      station: "Cocina",
+      routeTarget: "KITCHEN",
+      ingredients: [builder.base, builder.protein, builder.topping, builder.sauce],
+      loyaltyPoints: 20,
+    });
+  }
 
   return (
     <main className="min-h-screen bg-background px-4 py-4 text-foreground md:px-6" data-testid="pos-workspace">
@@ -139,6 +167,43 @@ export function PosWorkspace({ demoMode }: PosWorkspaceProps) {
                     </div>
                   </button>
                 ))}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between gap-3">
+                  <CardTitle>Bowl Builder MVP</CardTitle>
+                  <Badge variant="outline">Sin inventario real</Badge>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {Object.entries(builderOptions).map(([key, options]) => (
+                    <div key={key} className="space-y-2">
+                      <p className="text-xs font-medium uppercase text-muted-foreground">{key}</p>
+                      <div className="flex flex-wrap gap-2">
+                        {options.map((option) => (
+                          <Button
+                            key={option}
+                            type="button"
+                            variant={builder[key as keyof typeof builder] === option ? "default" : "secondary"}
+                            onClick={() => setBuilder((current) => ({ ...current, [key]: option }))}
+                          >
+                            {option}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="rounded-md border border-border p-3 text-sm text-muted-foreground">
+                  {builder.base} · {builder.protein} · {builder.topping} · {builder.sauce}
+                </div>
+                <Button type="button" className="w-full" onClick={addBuilderBowl}>
+                  <Plus className="size-4" />
+                  Agregar bowl configurable
+                </Button>
               </CardContent>
             </Card>
 
