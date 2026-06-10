@@ -74,7 +74,7 @@ type PosState = {
   stationTickets: StationTicket[];
   printJobs: PosPrintJob[];
   selectedOrderId: string | null;
-  persistenceMode: "local" | "prisma";
+  persistenceMode: "local" | "prisma" | "error";
   lastPersistenceMessage: string | null;
   setCategory: (category: PosState["selectedCategory"]) => void;
   selectTable: (tableId: string) => void;
@@ -97,7 +97,7 @@ type PosState = {
     printJobs: PosPrintJob[];
     cashShift: CashShiftState | null;
   }) => void;
-  setPersistenceResult: (mode: "local" | "prisma", message: string) => void;
+  setPersistenceResult: (mode: "local" | "prisma" | "error", message: string) => void;
 };
 
 function createId(prefix: string) {
@@ -377,9 +377,11 @@ export const usePosStore = create<PosState>()(
         set((state) => {
           if (state.orders.length > 0 || snapshot.orders.length === 0) {
             return {
-              persistenceMode: snapshot.orders.length > 0 ? "prisma" : state.persistenceMode,
+              persistenceMode: "prisma",
               lastPersistenceMessage:
-                snapshot.orders.length > 0 ? "Datos persistidos disponibles; se conserva estado local activo." : state.lastPersistenceMessage,
+                snapshot.orders.length > 0
+                  ? "DB conectada; datos persistidos disponibles."
+                  : "DB conectada; no hay pedidos persistidos todavía.",
             };
           }
           return {
@@ -389,7 +391,7 @@ export const usePosStore = create<PosState>()(
             cashShift: snapshot.cashShift,
             selectedOrderId: snapshot.orders[0]?.id ?? null,
             persistenceMode: "prisma",
-            lastPersistenceMessage: "Datos cargados desde Prisma.",
+            lastPersistenceMessage: "DB conectada; datos cargados desde Prisma.",
           };
         }),
       setPersistenceResult: (mode, message) => set({ persistenceMode: mode, lastPersistenceMessage: message }),

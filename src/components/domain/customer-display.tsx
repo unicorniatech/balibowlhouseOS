@@ -26,6 +26,7 @@ export function CustomerDisplay({ demoMode, initialSnapshot }: CustomerDisplayPr
     seedDemoOrder,
     resetDemo,
     hydratePersistedSnapshot,
+    setPersistenceResult,
     persistenceMode,
     lastPersistenceMessage,
   } = usePosStore();
@@ -34,10 +35,15 @@ export function CustomerDisplay({ demoMode, initialSnapshot }: CustomerDisplayPr
   const preparingOrders = orders.filter((order) => order.status === "PENDING" || order.status === "PREPARING");
   const readyOrders = orders.filter((order) => order.status === "READY");
   const deliveredOrders = orders.filter((order) => order.status === "DELIVERED");
+  const displayPersistenceMode = initialSnapshot === null && persistenceMode !== "prisma" ? "error" : persistenceMode;
 
   useEffect(() => {
-    if (initialSnapshot) hydratePersistedSnapshot(initialSnapshot);
-  }, [hydratePersistedSnapshot, initialSnapshot]);
+    if (initialSnapshot) {
+      hydratePersistedSnapshot(initialSnapshot);
+      return;
+    }
+    setPersistenceResult("error", "Error DB; se conserva operación local/offline.");
+  }, [hydratePersistedSnapshot, initialSnapshot, setPersistenceResult]);
 
   useEffect(() => {
     if (!demoMode || seededDemoRef.current) return;
@@ -71,8 +77,8 @@ export function CustomerDisplay({ demoMode, initialSnapshot }: CustomerDisplayPr
             <Button type="button" onClick={enterFullscreen}>
               Modo fullscreen
             </Button>
-            <Badge variant={persistenceMode === "prisma" ? "default" : "outline"}>
-              {persistenceMode === "prisma" ? "Prisma" : "Offline local"}
+            <Badge variant={displayPersistenceMode === "prisma" ? "default" : displayPersistenceMode === "error" ? "destructive" : "outline"}>
+              {displayPersistenceMode === "prisma" ? "DB conectada" : displayPersistenceMode === "error" ? "Error DB" : "Offline local"}
             </Badge>
             <Button type="button" variant="ghost" onClick={resetDemo}>
               Reiniciar

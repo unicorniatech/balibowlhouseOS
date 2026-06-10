@@ -42,6 +42,12 @@ function MiniQr({ label, url }: { label: string; url: string }) {
   );
 }
 
+function persistenceLabel(mode: "local" | "prisma" | "error") {
+  if (mode === "prisma") return "DB conectada";
+  if (mode === "error") return "Error DB";
+  return "Offline local";
+}
+
 type PosWorkspaceProps = {
   demoMode?: "spei" | "verified";
   initialSnapshot?: PersistedOperationalSnapshot | null;
@@ -97,10 +103,15 @@ export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
         table: tables.find((table) => table.id === selectedOrder.tableId),
       }
     : null;
+  const displayPersistenceMode = initialSnapshot === null && persistenceMode !== "prisma" ? "error" : persistenceMode;
 
   useEffect(() => {
-    if (initialSnapshot) hydratePersistedSnapshot(initialSnapshot);
-  }, [hydratePersistedSnapshot, initialSnapshot]);
+    if (initialSnapshot) {
+      hydratePersistedSnapshot(initialSnapshot);
+      return;
+    }
+    setPersistenceResult("error", "Error DB; se conserva operación local/offline.");
+  }, [hydratePersistedSnapshot, initialSnapshot, setPersistenceResult]);
 
   useEffect(() => {
     if (!demoMode || seededDemoRef.current) return;
@@ -126,7 +137,7 @@ export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
     openCashShift(openingAmount);
     const shift = usePosStore.getState().cashShift;
     const result = await persistCashShift(shift);
-    setPersistenceResult(result.mode === "prisma" ? "prisma" : "local", result.message);
+    setPersistenceResult(result.mode === "prisma" ? "prisma" : "error", result.message);
   }
 
   async function checkoutAndPersist(method: PosPayment["method"]) {
@@ -140,7 +151,7 @@ export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
       printJob: state.printJobs.find((job) => job.orderId === order.id),
       cashShift: state.cashShift,
     });
-    setPersistenceResult(result.mode === "prisma" ? "prisma" : "local", result.message);
+    setPersistenceResult(result.mode === "prisma" ? "prisma" : "error", result.message);
   }
 
   async function verifySpeiAndPersist(orderId: string) {
@@ -148,17 +159,17 @@ export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
     const order = usePosStore.getState().orders.find((item) => item.id === orderId);
     if (!order) return;
     const result = await persistPaymentVerification(orderId, order.payment);
-    setPersistenceResult(result.mode === "prisma" ? "prisma" : "local", result.message);
+    setPersistenceResult(result.mode === "prisma" ? "prisma" : "error", result.message);
   }
 
   async function refreshPersistedData() {
     const snapshot = await loadOperationalSnapshot();
     if (!snapshot) {
-      setPersistenceResult("local", "DB no disponible; se conserva operación local.");
+      setPersistenceResult("error", "Error DB; se conserva operación local.");
       return;
     }
     hydratePersistedSnapshot(snapshot);
-    setPersistenceResult("prisma", "Snapshot Prisma cargado.");
+    setPersistenceResult("prisma", "DB conectada; snapshot Prisma cargado.");
   }
 
   return (
@@ -171,8 +182,8 @@ export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
           </div>
           <div className="flex flex-wrap gap-2">
             <Badge variant={openShift ? "secondary" : "outline"}>{openShift ? "Caja abierta" : "Caja cerrada"}</Badge>
-            <Badge variant={persistenceMode === "prisma" ? "default" : "outline"}>
-              {persistenceMode === "prisma" ? "Prisma" : "Offline local"}
+            <Badge variant={displayPersistenceMode === "prisma" ? "default" : displayPersistenceMode === "error" ? "destructive" : "outline"}>
+              {persistenceLabel(displayPersistenceMode)}
             </Badge>
             <Badge variant="outline">{orders.length} pedidos locales</Badge>
             <Badge variant="outline">{queuedPrintJobs.length} prints en cola</Badge>
@@ -396,7 +407,7 @@ export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
                       onClick={async () => {
                         closeCashShift();
                         const result = await persistCashShift(usePosStore.getState().cashShift);
-                        setPersistenceResult(result.mode === "prisma" ? "prisma" : "local", result.message);
+                        setPersistenceResult(result.mode === "prisma" ? "prisma" : "error", result.message);
                       }}
                       className="w-full"
                     >

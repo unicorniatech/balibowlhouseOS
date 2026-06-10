@@ -10,19 +10,35 @@ const prisma = new PrismaClient({
   log: ["error", "warn"],
 });
 
+const tenantId = "tenant_balibowlhouse";
+const branchId = "branch_balibowlhouse_centro";
+const cashierId = "user_cashier_mock";
+const kitchenUserId = "user_kitchen_mock";
+const beverageUserId = "user_beverage_mock";
+const kitchenStationId = "station_kitchen_cold";
+const beverageStationId = "station_beverage_01";
+const printerId = "printer_cashier_mock";
+const customerTicketTemplateId = "template_customer_ticket_mock";
+const kitchenTicketTemplateId = "template_kitchen_ticket_mock";
+const beverageTicketTemplateId = "template_beverage_ticket_mock";
+const orderId = "order_seed_phase_1c";
+const kitchenTicketId = "kitchen_ticket_seed_phase_1c";
+const beverageTicketId = "beverage_ticket_seed_phase_1c";
+const printJobId = "print_seed_phase_1c";
+const cashShiftId = "shift_seed_phase_1c";
+
 async function main() {
   const tenant = await prisma.tenant.upsert({
     where: { slug: "balibowlhouse" },
-    update: {},
-    create: {
-      name: "BaliBowlHouse",
-      slug: "balibowlhouse",
-      locale: "es-MX",
-    },
+    update: { id: tenantId, name: "BaliBowlHouse", locale: "es-MX" },
+    create: { id: tenantId, name: "BaliBowlHouse", slug: "balibowlhouse", locale: "es-MX" },
   });
 
-  const branch = await prisma.branch.create({
-    data: {
+  const branch = await prisma.branch.upsert({
+    where: { id: branchId },
+    update: { tenantId: tenant.id, name: "BaliBowlHouse Centro" },
+    create: {
+      id: branchId,
       tenantId: tenant.id,
       name: "BaliBowlHouse Centro",
       timezone: "America/Mexico_City",
@@ -30,378 +46,369 @@ async function main() {
     },
   });
 
-  const roleNames = ["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN", "BEVERAGE_STATION"] as const;
   const roles = await Promise.all(
-    roleNames.map((name) =>
-      prisma.role.create({
-        data: {
-          tenantId: tenant.id,
-          name,
-          description: `Rol mock ${name} para foundation extensible.`,
-        },
+    (["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN", "BEVERAGE_STATION"] as const).map((name) =>
+      prisma.role.upsert({
+        where: { tenantId_name: { tenantId: tenant.id, name } },
+        update: {},
+        create: { tenantId: tenant.id, name, description: `Rol mock ${name} extensible.` },
       }),
     ),
   );
 
   const users = await Promise.all([
-    prisma.user.create({ data: { tenantId: tenant.id, branchId: branch.id, name: "Maya Owner", email: "owner@balibowlhouse.mock" } }),
-    prisma.user.create({ data: { tenantId: tenant.id, branchId: branch.id, name: "Sofi Caja", email: "caja@balibowlhouse.mock" } }),
-    prisma.user.create({ data: { tenantId: tenant.id, branchId: branch.id, name: "Leo Cocina", email: "cocina@balibowlhouse.mock" } }),
-    prisma.user.create({ data: { tenantId: tenant.id, branchId: branch.id, name: "Nico Barra", email: "barra@balibowlhouse.mock" } }),
+    prisma.user.upsert({
+      where: { id: cashierId },
+      update: { tenantId: tenant.id, branchId: branch.id },
+      create: { id: cashierId, tenantId: tenant.id, branchId: branch.id, name: "Sofi Caja", email: "caja@balibowlhouse.mock" },
+    }),
+    prisma.user.upsert({
+      where: { id: kitchenUserId },
+      update: { tenantId: tenant.id, branchId: branch.id },
+      create: { id: kitchenUserId, tenantId: tenant.id, branchId: branch.id, name: "Leo Cocina", email: "cocina@balibowlhouse.mock" },
+    }),
+    prisma.user.upsert({
+      where: { id: beverageUserId },
+      update: { tenantId: tenant.id, branchId: branch.id },
+      create: { id: beverageUserId, tenantId: tenant.id, branchId: branch.id, name: "Nico Barra", email: "barra@balibowlhouse.mock" },
+    }),
   ]);
 
   await Promise.all(
     users.map((user, index) =>
-      prisma.userRole.create({
-        data: {
-          userId: user.id,
-          roleId: roles[Math.min(index, roles.length - 1)].id,
-        },
+      prisma.userRole.upsert({
+        where: { userId_roleId: { userId: user.id, roleId: roles[index + 3]?.id ?? roles[0].id } },
+        update: {},
+        create: { userId: user.id, roleId: roles[index + 3]?.id ?? roles[0].id },
       }),
     ),
   );
 
-  const [bowls, drinks] = await Promise.all([
-    prisma.category.create({ data: { branchId: branch.id, name: "Poke Bowls", sortOrder: 1 } }),
-    prisma.category.create({ data: { branchId: branch.id, name: "Bebidas", sortOrder: 2 } }),
+  const [bowlsCategory, drinksCategory, extrasCategory] = await Promise.all([
+    prisma.category.upsert({
+      where: { id: "category_bowls" },
+      update: { branchId: branch.id, name: "Poke Bowls", sortOrder: 1 },
+      create: { id: "category_bowls", branchId: branch.id, name: "Poke Bowls", sortOrder: 1 },
+    }),
+    prisma.category.upsert({
+      where: { id: "category_drinks" },
+      update: { branchId: branch.id, name: "Bebidas", sortOrder: 2 },
+      create: { id: "category_drinks", branchId: branch.id, name: "Bebidas", sortOrder: 2 },
+    }),
+    prisma.category.upsert({
+      where: { id: "category_extras" },
+      update: { branchId: branch.id, name: "Extras", sortOrder: 3 },
+      create: { id: "category_extras", branchId: branch.id, name: "Extras", sortOrder: 3 },
+    }),
   ]);
 
   const [kitchenStation, beverageStation] = await Promise.all([
-    prisma.kitchenStation.create({ data: { branchId: branch.id, name: "Cocina fría", code: "KDS-COLD" } }),
-    prisma.beverageStation.create({ data: { branchId: branch.id, name: "Barra de bebidas", code: "BEV-01" } }),
+    prisma.kitchenStation.upsert({
+      where: { id: kitchenStationId },
+      update: { branchId: branch.id, name: "Cocina fría", code: "KDS-COLD" },
+      create: { id: kitchenStationId, branchId: branch.id, name: "Cocina fría", code: "KDS-COLD" },
+    }),
+    prisma.beverageStation.upsert({
+      where: { id: beverageStationId },
+      update: { branchId: branch.id, name: "Barra de bebidas", code: "BEV-01" },
+      create: { id: beverageStationId, branchId: branch.id, name: "Barra de bebidas", code: "BEV-01" },
+    }),
   ]);
 
-  const baliBowl = await prisma.product.create({
-    data: {
-      branchId: branch.id,
-      categoryId: bowls.id,
+  const products = [
+    {
+      id: "bali-bowl-salmon",
+      categoryId: bowlsCategory.id,
       name: "Bali Bowl Salmón",
-      description: "Arroz, salmón, mango, pepino, edamame y salsa ponzu mock.",
-      sku: "BBH-BOWL-SALMON",
-      routeTarget: "KITCHEN",
-      variants: { create: [{ name: "Regular", price: 189, isDefault: true }] },
+      description: "Arroz sushi, salmón, mango, pepino, edamame y salsa ponzu.",
+      price: 189,
+      routeTarget: "KITCHEN" as const,
     },
-  });
-
-  const matcha = await prisma.product.create({
-    data: {
-      branchId: branch.id,
-      categoryId: drinks.id,
+    {
+      id: "tropical-tuna",
+      categoryId: bowlsCategory.id,
+      name: "Tropical Tuna Bowl",
+      description: "Atún, arroz, piña, cebollín, ajonjolí y spicy mayo.",
+      price: 179,
+      routeTarget: "KITCHEN" as const,
+    },
+    {
+      id: "veggie-bali",
+      categoryId: bowlsCategory.id,
+      name: "Veggie Bali Bowl",
+      description: "Tofu, mix verde, edamame, pepino, zanahoria y ponzu.",
+      price: 159,
+      routeTarget: "KITCHEN" as const,
+    },
+    {
+      id: "matcha-limon",
+      categoryId: drinksCategory.id,
       name: "Matcha Limón",
-      description: "Bebida fresca mock con matcha y limón.",
-      sku: "BBH-DRINK-MATCHA",
-      routeTarget: "BEVERAGE",
-      variants: { create: [{ name: "16 oz", price: 79, isDefault: true }] },
+      description: "Matcha frío con limón, hielo y toque dulce.",
+      price: 79,
+      routeTarget: "BEVERAGE" as const,
     },
-  });
+    {
+      id: "agua-coco",
+      categoryId: drinksCategory.id,
+      name: "Agua de Coco",
+      description: "Agua de coco fría con garnish tropical.",
+      price: 69,
+      routeTarget: "BEVERAGE" as const,
+    },
+    {
+      id: "extra-avocado",
+      categoryId: extrasCategory.id,
+      name: "Extra Aguacate",
+      description: "Porción extra para bowls.",
+      price: 29,
+      routeTarget: "KITCHEN" as const,
+    },
+  ];
+
+  for (const product of products) {
+    await prisma.product.upsert({
+      where: { id: product.id },
+      update: {
+        branchId: branch.id,
+        categoryId: product.categoryId,
+        name: product.name,
+        description: product.description,
+        routeTarget: product.routeTarget,
+      },
+      create: {
+        id: product.id,
+        branchId: branch.id,
+        categoryId: product.categoryId,
+        name: product.name,
+        description: product.description,
+        sku: `BBH-${product.id.toUpperCase()}`,
+        routeTarget: product.routeTarget,
+        variants: { create: { name: "Regular", price: product.price, isDefault: true } },
+      },
+    });
+  }
 
   await Promise.all([
-    prisma.routingRule.create({
-      data: {
+    prisma.routingRule.upsert({
+      where: { id: "routing_bali_bowl_salmon" },
+      update: { target: "KITCHEN", kitchenStationId: kitchenStation.id },
+      create: {
+        id: "routing_bali_bowl_salmon",
         branchId: branch.id,
-        productId: baliBowl.id,
+        productId: "bali-bowl-salmon",
         target: "KITCHEN",
         kitchenStationId: kitchenStation.id,
       },
     }),
-    prisma.routingRule.create({
-      data: {
+    prisma.routingRule.upsert({
+      where: { id: "routing_matcha_limon" },
+      update: { target: "BEVERAGE", beverageStationId: beverageStation.id },
+      create: {
+        id: "routing_matcha_limon",
         branchId: branch.id,
-        productId: matcha.id,
+        productId: "matcha-limon",
         target: "BEVERAGE",
         beverageStationId: beverageStation.id,
       },
     }),
   ]);
 
-  const ingredients = await Promise.all(
-    [
-      ["Arroz sushi", "kg", 8],
-      ["Salmón", "kg", 2],
-      ["Mango", "kg", 1],
-      ["Pepino", "kg", 1],
-      ["Edamame", "kg", 1],
-      ["Matcha", "g", 100],
-    ].map(([name, unit, reorderPoint]) =>
-      prisma.ingredient.create({
-        data: {
-          branchId: branch.id,
-          name: String(name),
-          unit: String(unit),
-          reorderPoint: Number(reorderPoint),
-        },
-      }),
-    ),
-  );
-
-  const recipe = await prisma.recipe.create({
-    data: {
-      productId: baliBowl.id,
-      name: "Receta Bali Bowl Salmón",
-      yieldQty: 1,
-      yieldUnit: "bowl",
-      ingredients: {
-        create: ingredients.slice(0, 5).map((ingredient, index) => ({
-          ingredientId: ingredient.id,
-          quantity: [0.18, 0.12, 0.05, 0.05, 0.04][index],
-          unit: ingredient.unit,
-          wasteFactor: 0.03,
-        })),
-      },
-    },
-  });
-
-  const location = await prisma.inventoryLocation.create({
-    data: { branchId: branch.id, name: "Almacén principal", type: "MAIN" },
-  });
-
-  await Promise.all(
-    ingredients.map((ingredient) =>
-      prisma.stockItem.create({
-        data: {
-          ingredientId: ingredient.id,
-          locationId: location.id,
-          quantity: ingredient.unit === "g" ? 1000 : 10,
-        },
-      }),
-    ),
-  );
-
   const tables = await Promise.all(
-    ["T1", "T2", "T3", "Terraza"].map((code, index) =>
-      prisma.diningTable.create({
-        data: {
-          branchId: branch.id,
-          code,
-          name: index < 3 ? `Mesa ${index + 1}` : "Terraza",
-          seats: index < 3 ? 2 + index : 4,
-        },
+    [
+      ["table_t1", "t1", "Mesa 1"],
+      ["table_t2", "t2", "Mesa 2"],
+      ["table_t3", "t3", "Mesa 3"],
+    ].map(([id, code, name]) =>
+      prisma.diningTable.upsert({
+        where: { id },
+        update: { branchId: branch.id, code, name },
+        create: { id, branchId: branch.id, code, name, seats: 2 },
       }),
     ),
   );
 
-  const customer = await prisma.customer.create({
-    data: {
+  const customer = await prisma.customer.upsert({
+    where: { phone: "+525500000001" },
+    update: { name: "Ana Valeria", source: "QR" },
+    create: {
       name: "Ana Valeria",
       phone: "+525500000001",
       email: "ana.mock@example.com",
       source: "QR",
-      loyaltyAccount: {
-        create: {
-          points: 120,
-          tier: "CLUB_BALI",
-        },
-      },
-    },
-  });
-
-  const order = await prisma.order.create({
-    data: {
-      branchId: branch.id,
-      customerId: customer.id,
-      tableId: tables[0].id,
-      cashierId: users[1].id,
-      source: "POS",
-      status: "PREPARING",
-      subtotal: 268,
-      total: 268,
-      items: {
-        create: [
-          {
-            productId: baliBowl.id,
-            nameSnapshot: "Bali Bowl Salmón",
-            quantity: 1,
-            unitPrice: 189,
-            total: 189,
-            routeTarget: "KITCHEN",
-          },
-          {
-            productId: matcha.id,
-            nameSnapshot: "Matcha Limón",
-            quantity: 1,
-            unitPrice: 79,
-            total: 79,
-            routeTarget: "BEVERAGE",
-          },
-        ],
-      },
-      payments: {
-        create: {
-          method: "SPEI_TRANSFER",
-          status: "MANUAL_REVIEW",
-          amount: 268,
-          reference: "SPEI-MOCK-001",
-        },
-      },
-    },
-  });
-
-  const cashShift = await prisma.cashShift.create({
-    data: {
-      branchId: branch.id,
-      openedById: users[1].id,
-      openingAmount: 1500,
-      notes: "Apertura mock para Phase 0.",
-    },
-  });
-
-  await prisma.cashMovement.create({
-    data: {
-      cashShiftId: cashShift.id,
-      userId: users[1].id,
-      type: "OPENING",
-      amount: 1500,
-      notes: "Fondo inicial mock.",
-    },
-  });
-
-  const [customerTicketTemplate, kitchenTemplate, beverageTemplate] = await Promise.all([
-    prisma.printTemplate.create({ data: { name: "Ticket cliente mock", type: "CUSTOMER_TICKET", content: "BALIBOWLHOUSE {{order.total}}" } }),
-    prisma.printTemplate.create({ data: { name: "Ticket cocina mock", type: "KITCHEN_TICKET", content: "COCINA {{items}}" } }),
-    prisma.printTemplate.create({ data: { name: "Ticket barra mock", type: "BEVERAGE_TICKET", content: "BARRA {{items}}" } }),
-  ]);
-
-  const printer = await prisma.printer.create({
-    data: { branchId: branch.id, name: "Impresora Caja Mock", kind: "THERMAL_80MM", isDefault: true },
-  });
-
-  await prisma.printJob.create({
-    data: {
-      printerId: printer.id,
-      templateId: customerTicketTemplate.id,
-      orderId: order.id,
-      status: "QUEUED",
-      payload: { orderId: order.id, qrReview: "https://reviews.mock/balibowlhouse" },
-      offlineQueuedAt: new Date(),
-    },
-  });
-
-  const reward = await prisma.reward.create({
-    data: {
-      name: "Topping gratis",
-      description: "Recompensa mock por primera reseña validada.",
-      pointsCost: 0,
-    },
-  });
-
-  const campaign = await prisma.reviewCampaign.create({
-    data: {
-      branchId: branch.id,
-      name: "Reseña en ticket BaliBowlHouse",
-      qrSlug: "balibowlhouse-ticket-review",
-      rewards: {
-        create: {
-          rewardId: reward.id,
-          points: 50,
-          onlyFirstReview: true,
-          requiresApproval: true,
-        },
-      },
-    },
-  });
-
-  await prisma.customerReviewIntent.create({
-    data: {
-      reviewCampaignId: campaign.id,
-      customerId: customer.id,
-      orderId: order.id,
-      status: "CREATED",
-      reviewUrl: "https://reviews.mock/balibowlhouse-ticket-review",
+      loyaltyAccount: { create: { points: 120, tier: "CLUB_BALI" } },
     },
   });
 
   await Promise.all([
-    prisma.deliveryChannel.create({ data: { provider: "UBER_EATS", name: "Uber Eats Mock" } }),
-    prisma.deliveryChannel.create({ data: { provider: "RAPPI", name: "Rappi Mock" } }),
-    prisma.deliveryChannel.create({ data: { provider: "DIDI_FOOD", name: "DiDi Food Mock" } }),
-    prisma.supplier.create({ data: { branchId: branch.id, name: "Proveedor del Pacífico Mock", phone: "+525500000099" } }),
-    prisma.qrSession.create({ data: { tableId: tables[1].id, token: "qr-mock-mesa-2" } }),
-    prisma.ocrDocument.create({
-      data: {
-        source: "PURCHASE_INVOICE",
-        fileName: "factura-proveedor-mock.pdf",
-        rawText: "Factura mock: arroz sushi, salmon, mango.",
-        extractions: {
-          create: [
-            { field: "supplier", value: "Proveedor del Pacífico Mock", confidence: 0.98 },
-            { field: "total", value: "1430.00", confidence: 0.96 },
-          ],
-        },
+    prisma.printTemplate.upsert({
+      where: { id: customerTicketTemplateId },
+      update: {},
+      create: { id: customerTicketTemplateId, name: "Ticket cliente mock", type: "CUSTOMER_TICKET", content: "BALIBOWLHOUSE {{order.total}}" },
+    }),
+    prisma.printTemplate.upsert({
+      where: { id: kitchenTicketTemplateId },
+      update: {},
+      create: { id: kitchenTicketTemplateId, name: "Ticket cocina mock", type: "KITCHEN_TICKET", content: "COCINA {{items}}" },
+    }),
+    prisma.printTemplate.upsert({
+      where: { id: beverageTicketTemplateId },
+      update: {},
+      create: { id: beverageTicketTemplateId, name: "Ticket barra mock", type: "BEVERAGE_TICKET", content: "BARRA {{items}}" },
+    }),
+    prisma.printer.upsert({
+      where: { id: printerId },
+      update: { branchId: branch.id, name: "Impresora Caja Mock" },
+      create: { id: printerId, branchId: branch.id, name: "Impresora Caja Mock", kind: "THERMAL_80MM", isDefault: true },
+    }),
+  ]);
+
+  await prisma.cashShift.upsert({
+    where: { id: cashShiftId },
+    update: { branchId: branch.id, openedById: cashierId, openingAmount: 1500 },
+    create: {
+      id: cashShiftId,
+      branchId: branch.id,
+      openedById: cashierId,
+      openingAmount: 1500,
+      notes: "Apertura persistida para validar Phase 1C.",
+    },
+  });
+
+  await prisma.cashMovement.upsert({
+    where: { id: `${cashShiftId}_opening` },
+    update: {},
+    create: {
+      id: `${cashShiftId}_opening`,
+      cashShiftId,
+      userId: cashierId,
+      type: "OPENING",
+      amount: 1500,
+      notes: "Fondo inicial seed dev.",
+    },
+  });
+
+  const order = await prisma.order.upsert({
+    where: { id: orderId },
+    update: { status: "PENDING", subtotal: 268, total: 268 },
+    create: {
+      id: orderId,
+      branchId: branch.id,
+      customerId: customer.id,
+      tableId: tables[0].id,
+      cashierId,
+      source: "POS",
+      status: "PENDING",
+      subtotal: 268,
+      total: 268,
+      notes: "Mesa local: t1",
+    },
+  });
+
+  const [bowlItem, drinkItem] = await Promise.all([
+    prisma.orderItem.upsert({
+      where: { id: `${order.id}_bali-bowl-salmon` },
+      update: { quantity: 1, unitPrice: 189, total: 189 },
+      create: {
+        id: `${order.id}_bali-bowl-salmon`,
+        orderId: order.id,
+        productId: "bali-bowl-salmon",
+        nameSnapshot: "Bali Bowl Salmón",
+        quantity: 1,
+        unitPrice: 189,
+        total: 189,
+        routeTarget: "KITCHEN",
       },
     }),
-    prisma.whatsappConversation.create({
-      data: {
-        customerPhone: "+525500000001",
-        customerId: customer.id,
-        status: "OPEN",
-        messages: {
-          create: [
-            { direction: "INBOUND", body: "Hola, quiero pedir un bowl", intent: "START_ORDER" },
-            { direction: "OUTBOUND", body: "Claro, te paso el menú mock de BaliBowlHouse." },
-          ],
-        },
+    prisma.orderItem.upsert({
+      where: { id: `${order.id}_matcha-limon` },
+      update: { quantity: 1, unitPrice: 79, total: 79 },
+      create: {
+        id: `${order.id}_matcha-limon`,
+        orderId: order.id,
+        productId: "matcha-limon",
+        nameSnapshot: "Matcha Limón",
+        quantity: 1,
+        unitPrice: 79,
+        total: 79,
+        routeTarget: "BEVERAGE",
       },
     }),
   ]);
 
-  await prisma.productionBatch.create({
-    data: {
-      branchId: branch.id,
-      recipeId: recipe.id,
-      batchCode: "PROD-MOCK-001",
-      status: "PLANNED",
-      producedQty: 12,
-      producedUnit: "bowl",
+  await prisma.payment.upsert({
+    where: { id: `${order.id}_payment` },
+    update: { status: "VERIFIED", amount: 268 },
+    create: {
+      id: `${order.id}_payment`,
+      orderId: order.id,
+      method: "SPEI_TRANSFER",
+      status: "VERIFIED",
+      amount: 268,
+      reference: "SPEI-SEED-1C",
     },
   });
 
-  const promotion = await prisma.promotion.create({
-    data: {
-      branchId: branch.id,
-      name: "Combo Bowl + Bebida",
-      code: "BALI-COMBO",
-      description: "Promoción mock para campañas futuras.",
-      rules: {
-        create: {
-          type: "FIXED_DISCOUNT",
-          value: 25,
-          conditions: { requires: ["bowl", "drink"], minSubtotal: 200 },
-        },
-      },
-      coupons: {
-        create: {
-          customerId: customer.id,
-          code: "ANA-BALI-25",
-          maxUses: 1,
-        },
-      },
+  await prisma.paymentVerification.upsert({
+    where: { paymentId: `${order.id}_payment` },
+    update: { status: "VERIFIED", verifiedAt: new Date(), verifierId: cashierId },
+    create: {
+      paymentId: `${order.id}_payment`,
+      verifierId: cashierId,
+      status: "VERIFIED",
+      notes: "SPEI confirmado por seed dev.",
+      verifiedAt: new Date(),
     },
   });
 
-  await prisma.notificationTemplate.create({
-    data: {
-      branchId: branch.id,
-      name: "Review reward approved",
-      channel: "WHATSAPP",
-      subject: "Tu recompensa BaliBowlHouse",
-      body: "Gracias por tu reseña. Ya tienes tu recompensa lista.",
-      variables: { customerName: true, rewardName: true },
-      notifications: {
-        create: {
-          branchId: branch.id,
-          customerId: customer.id,
-          channel: "WHATSAPP",
-          status: "QUEUED",
-          title: "Recompensa pendiente",
-          body: "Ana, cuando validemos tu reseña tendrás un topping gratis.",
-          payload: { promotionCode: promotion.code },
-        },
+  const [kitchenTicket, beverageTicket] = await Promise.all([
+    prisma.kitchenTicket.upsert({
+      where: { id: kitchenTicketId },
+      update: { status: "PENDING" },
+      create: { id: kitchenTicketId, orderId: order.id, kitchenStationId: kitchenStation.id, status: "PENDING" },
+    }),
+    prisma.kitchenTicket.upsert({
+      where: { id: beverageTicketId },
+      update: { status: "PENDING" },
+      create: { id: beverageTicketId, orderId: order.id, beverageStationId: beverageStation.id, status: "PENDING" },
+    }),
+  ]);
+
+  await Promise.all([
+    prisma.kitchenTicketItem.upsert({
+      where: { id: `${kitchenTicket.id}_${bowlItem.id}` },
+      update: { status: "PENDING" },
+      create: { id: `${kitchenTicket.id}_${bowlItem.id}`, kitchenTicketId: kitchenTicket.id, orderItemId: bowlItem.id, status: "PENDING" },
+    }),
+    prisma.kitchenTicketItem.upsert({
+      where: { id: `${beverageTicket.id}_${drinkItem.id}` },
+      update: { status: "PENDING" },
+      create: { id: `${beverageTicket.id}_${drinkItem.id}`, kitchenTicketId: beverageTicket.id, orderItemId: drinkItem.id, status: "PENDING" },
+    }),
+  ]);
+
+  await prisma.printJob.upsert({
+    where: { id: printJobId },
+    update: { status: "QUEUED" },
+    create: {
+      id: printJobId,
+      printerId,
+      templateId: customerTicketTemplateId,
+      orderId: order.id,
+      status: "QUEUED",
+      payload: {
+        loyaltyQrUrl: `https://club.mock.balibowlhouse.mx/order/${order.id}`,
+        reviewQrUrl: `https://reviews.mock.balibowlhouse.mx/ticket/${order.id}`,
       },
+      offlineQueuedAt: new Date(),
     },
   });
 
-  await prisma.productBuilderTemplate.create({
-    data: {
+  await prisma.productBuilderTemplate.upsert({
+    where: { id: "builder_template_bali_bowl" },
+    update: {},
+    create: {
+      id: "builder_template_bali_bowl",
       branchId: branch.id,
       name: "Arma tu Bowl",
       description: "Constructor mock altamente configurable para bowls.",
@@ -416,47 +423,16 @@ async function main() {
     },
   });
 
-  await prisma.costSnapshot.create({
-    data: {
-      branchId: branch.id,
-      name: "Costeo mock inicial",
-      notes: "Snapshot base para Bali AI y analítica avanzada.",
-      productCosts: {
-        create: [
-          {
-            productId: baliBowl.id,
-            ingredientCost: 72,
-            laborCost: 18,
-            packagingCost: 12,
-            totalCost: 102,
-            targetPrice: 189,
-            marginPercent: 46.03,
-            metadata: { recipeId: recipe.id },
-          },
-          {
-            productId: matcha.id,
-            ingredientCost: 21,
-            laborCost: 8,
-            packagingCost: 6,
-            totalCost: 35,
-            targetPrice: 79,
-            marginPercent: 55.7,
-          },
-        ],
-      },
-    },
-  });
-
   await prisma.auditLog.create({
     data: {
       tenantId: tenant.id,
       branchId: branch.id,
-      userId: users[1].id,
-      action: "PHASE_0_SEED_CREATED",
-      entityName: "Tenant",
-      entityId: tenant.id,
-      after: { name: tenant.name, branch: branch.name },
-      metadata: { mode: "mock" },
+      userId: cashierId,
+      action: "PHASE_1C_DEV_SEED",
+      entityName: "Order",
+      entityId: order.id,
+      after: { orderId: order.id, total: 268, tickets: 2 },
+      metadata: { source: "prisma-seed", phase: "1C" },
     },
   });
 
@@ -464,27 +440,24 @@ async function main() {
     data: {
       tenantId: tenant.id,
       branchId: branch.id,
-      name: "foundation.seed.completed",
+      name: "phase1c.seed.completed",
       category: "system",
       source: "seed",
-      payload: {
-        orders: 1,
-        promotions: 1,
-        productCosts: 2,
-      },
+      payload: { orders: 1, kitchenTickets: 1, beverageTickets: 1, printJobs: 1 },
     },
   });
 
-  void kitchenTemplate;
-  void beverageTemplate;
+  console.log("Seed Phase 1C OK: branch_balibowlhouse_centro, order_seed_phase_1c, tickets cocina/barra y PrintJob persistidos.");
 }
 
 main()
   .then(async () => {
     await prisma.$disconnect();
+    await pool.end();
   })
   .catch(async (error) => {
     console.error(error);
     await prisma.$disconnect();
+    await pool.end();
     process.exit(1);
   });

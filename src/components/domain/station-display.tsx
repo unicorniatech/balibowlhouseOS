@@ -23,6 +23,12 @@ function StationIcon({ station }: { station: StationTicket["station"] }) {
   return station === "KITCHEN" ? <CookingPot className="size-5" /> : <CupSoda className="size-5" />;
 }
 
+function persistenceLabel(mode: "local" | "prisma" | "error") {
+  if (mode === "prisma") return "DB conectada";
+  if (mode === "error") return "Error DB";
+  return "Offline local";
+}
+
 export function StationDisplay({ station, title, description, demoMode, initialSnapshot }: StationDisplayProps) {
   const {
     orders,
@@ -39,14 +45,19 @@ export function StationDisplay({ station, title, description, demoMode, initialS
   const tickets = stationTickets.filter((ticket) => ticket.station === station);
   const activeTickets = tickets.filter((ticket) => ticket.status !== "DELIVERED");
   const doneTickets = tickets.filter((ticket) => ticket.status === "DELIVERED");
+  const displayPersistenceMode = initialSnapshot === null && persistenceMode !== "prisma" ? "error" : persistenceMode;
 
   function orderFor(ticket: StationTicket) {
     return orders.find((order) => order.id === ticket.orderId);
   }
 
   useEffect(() => {
-    if (initialSnapshot) hydratePersistedSnapshot(initialSnapshot);
-  }, [hydratePersistedSnapshot, initialSnapshot]);
+    if (initialSnapshot) {
+      hydratePersistedSnapshot(initialSnapshot);
+      return;
+    }
+    setPersistenceResult("error", "Error DB; se conserva operación local/offline.");
+  }, [hydratePersistedSnapshot, initialSnapshot, setPersistenceResult]);
 
   useEffect(() => {
     if (!demoMode || seededDemoRef.current) return;
@@ -57,7 +68,7 @@ export function StationDisplay({ station, title, description, demoMode, initialS
   async function updateStatus(ticketId: string, status: StationTicket["status"]) {
     updateStationTicketStatus(ticketId, status);
     const result = await persistStationTicketStatus(ticketId, status);
-    setPersistenceResult(result.mode === "prisma" ? "prisma" : "local", result.message);
+    setPersistenceResult(result.mode === "prisma" ? "prisma" : "error", result.message);
   }
 
   return (
@@ -84,8 +95,8 @@ export function StationDisplay({ station, title, description, demoMode, initialS
             <Button type="button" variant="secondary" onClick={() => seedDemoOrder("verified")}>
               Cargar demo
             </Button>
-            <Badge variant={persistenceMode === "prisma" ? "default" : "outline"}>
-              {persistenceMode === "prisma" ? "Prisma" : "Offline local"}
+            <Badge variant={displayPersistenceMode === "prisma" ? "default" : displayPersistenceMode === "error" ? "destructive" : "outline"}>
+              {persistenceLabel(displayPersistenceMode)}
             </Badge>
             <Button type="button" variant="ghost" onClick={resetDemo}>
               Reiniciar

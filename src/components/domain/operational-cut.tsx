@@ -15,12 +15,17 @@ type OperationalCutProps = {
 };
 
 export function OperationalCut({ initialSnapshot, demoMode }: OperationalCutProps) {
-  const { orders, stationTickets, printJobs, cashShift, hydratePersistedSnapshot, persistenceMode, seedDemoOrder } = usePosStore();
+  const { orders, stationTickets, printJobs, cashShift, hydratePersistedSnapshot, persistenceMode, seedDemoOrder, setPersistenceResult } =
+    usePosStore();
   const seededDemoRef = useRef(false);
 
   useEffect(() => {
-    if (initialSnapshot) hydratePersistedSnapshot(initialSnapshot);
-  }, [hydratePersistedSnapshot, initialSnapshot]);
+    if (initialSnapshot) {
+      hydratePersistedSnapshot(initialSnapshot);
+      return;
+    }
+    setPersistenceResult("error", "Error DB; se conserva operación local/offline.");
+  }, [hydratePersistedSnapshot, initialSnapshot, setPersistenceResult]);
 
   useEffect(() => {
     if (!demoMode || seededDemoRef.current) return;
@@ -37,6 +42,7 @@ export function OperationalCut({ initialSnapshot, demoMode }: OperationalCutProp
   const kitchenTickets = stationTickets.filter((ticket) => ticket.station === "KITCHEN").length;
   const beverageTickets = stationTickets.filter((ticket) => ticket.station === "BEVERAGE").length;
   const queuedPrints = printJobs.filter((job) => job.status === "QUEUED").length;
+  const displayPersistenceMode = initialSnapshot === null && persistenceMode !== "prisma" ? "error" : persistenceMode;
 
   const metrics = [
     { label: "Ventas efectivo", value: formatMxCurrency(cashSales), icon: Banknote },
@@ -62,8 +68,8 @@ export function OperationalCut({ initialSnapshot, demoMode }: OperationalCutProp
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Badge variant={persistenceMode === "prisma" ? "default" : "outline"}>
-              {persistenceMode === "prisma" ? "Prisma" : "Offline local"}
+            <Badge variant={displayPersistenceMode === "prisma" ? "default" : displayPersistenceMode === "error" ? "destructive" : "outline"}>
+              {displayPersistenceMode === "prisma" ? "DB conectada" : displayPersistenceMode === "error" ? "Error DB" : "Offline local"}
             </Badge>
             <Badge variant="secondary">{cashShift?.status === "OPEN" ? "Caja abierta" : "Caja cerrada"}</Badge>
           </div>

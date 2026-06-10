@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: balibowlhouse-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: balibowlhouse
+      POSTGRES_PASSWORD: balibowlhouse_dev
+      POSTGRES_DB: balibowlhouse_os
+    ports:
+      - "5432:5432"
+    volumes:
+      - balibowlhouse_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U balibowlhouse -d balibowlhouse_os"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  balibowlhouse_postgres_data:
