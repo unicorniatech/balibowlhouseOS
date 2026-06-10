@@ -1,0 +1,314 @@
+"use client";
+
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { posCatalog, posTables, type PosProduct } from "@/domains/pos/pos-data";
+
+export type CartItem = {
+  productId: string;
+  name: string;
+  price: number;
+  quantity: number;
+  station: PosProduct["station"];
+  routeTarget: PosProduct["routeTarget"];
+  loyaltyPoints: number;
+};
+
+export type CashShiftState = {
+  id: string;
+  status: "OPEN" | "CLOSED";
+  openingAmount: number;
+  openedAt: string;
+  closedAt?: string;
+  expectedAmount?: number;
+};
+
+export type PosPayment = {
+  method: "CASH" | "SPEI_TRANSFER";
+  status: "VERIFIED" | "MANUAL_REVIEW";
+  reference?: string;
+};
+
+export type PosOrder = {
+  id: string;
+  tableId: string;
+  items: CartItem[];
+  subtotal: number;
+  total: number;
+  loyaltyPoints: number;
+  payment: PosPayment;
+  status: "CONFIRMED" | "PREPARING";
+  createdAt: string;
+};
+
+export type PosPrintJob = {
+  id: string;
+  orderId: string;
+  status: "QUEUED" | "PRINTED";
+  template: "CUSTOMER_TICKET";
+  loyaltyQrUrl: string;
+  reviewQrUrl: string;
+  createdAt: string;
+};
+
+type PosState = {
+  catalog: PosProduct[];
+  selectedCategory: PosProduct["category"] | "Todo";
+  tables: typeof posTables;
+  selectedTableId: string;
+  cart: CartItem[];
+  cashShift: CashShiftState | null;
+  orders: PosOrder[];
+  printJobs: PosPrintJob[];
+  selectedOrderId: string | null;
+  setCategory: (category: PosState["selectedCategory"]) => void;
+  selectTable: (tableId: string) => void;
+  addProduct: (product: PosProduct) => void;
+  decrementProduct: (productId: string) => void;
+  removeProduct: (productId: string) => void;
+  clearCart: () => void;
+  openCashShift: (openingAmount: number) => void;
+  closeCashShift: () => void;
+  checkout: (method: PosPayment["method"]) => void;
+  verifySpeiPayment: (orderId: string) => void;
+  markPrintJobPrinted: (printJobId: string) => void;
+  resetDemo: () => void;
+  seedDemoOrder: (status: "spei" | "verified") => void;
+};
+
+function createId(prefix: string) {
+  const random = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+  return `${prefix}_${random}`;
+}
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function cartSubtotal(cart: CartItem[]) {
+  return cart.reduce((total, item) => total + item.price * item.quantity, 0);
+}
+
+function cartPoints(cart: CartItem[]) {
+  return cart.reduce((total, item) => total + item.loyaltyPoints * item.quantity, 0);
+}
+
+export const usePosStore = create<PosState>()(
+  persist(
+    (set) => ({
+      catalog: posCatalog,
+      selectedCategory: "Todo",
+      tables: posTables,
+      selectedTableId: "t1",
+      cart: [],
+      cashShift: null,
+      orders: [],
+      printJobs: [],
+      selectedOrderId: null,
+      setCategory: (category) => set({ selectedCategory: category }),
+      selectTable: (tableId) => set({ selectedTableId: tableId }),
+      addProduct: (product) =>
+        set((state) => {
+          const existing = state.cart.find((item) => item.productId === product.id);
+          if (existing) {
+            return {
+              cart: state.cart.map((item) =>
+                item.productId === product.id ? { ...item, quantity: item.quantity + 1 } : item,
+              ),
+            };
+          }
+          return {
+            cart: [
+              ...state.cart,
+              {
+                productId: product.id,
+                name: product.name,
+                price: product.price,
+                quantity: 1,
+                station: product.station,
+                routeTarget: product.routeTarget,
+                loyaltyPoints: product.loyaltyPoints,
+              },
+            ],
+          };
+        }),
+      decrementProduct: (productId) =>
+        set((state) => ({
+          cart: state.cart
+            .map((item) => (item.productId === productId ? { ...item, quantity: item.quantity - 1 } : item))
+            .filter((item) => item.quantity > 0),
+        })),
+      removeProduct: (productId) => set((state) => ({ cart: state.cart.filter((item) => item.productId !== productId) })),
+      clearCart: () => set({ cart: [] }),
+      openCashShift: (openingAmount) =>
+        set({
+          cashShift: {
+            id: createId("shift"),
+            status: "OPEN",
+            openingAmount,
+            openedAt: nowIso(),
+          },
+        }),
+      closeCashShift: () =>
+        set((state) => {
+          if (!state.cashShift) return state;
+          const cashSales = state.orders
+            .filter((order) => order.payment.method === "CASH")
+            .reduce((total, order) => total + order.total, 0);
+          return {
+            cashShift: {
+              ...state.cashShift,
+              status: "CLOSED",
+              closedAt: nowIso(),
+              expectedAmount: state.cashShift.openingAmount + cashSales,
+            },
+          };
+        }),
+      checkout: (method) =>
+        set((state) => {
+          if (!state.cashShift || state.cashShift.status !== "OPEN" || state.cart.length === 0) return state;
+          const subtotal = cartSubtotal(state.cart);
+          const orderId = createId("order");
+          const order: PosOrder = {
+            id: orderId,
+            tableId: state.selectedTableId,
+            items: state.cart,
+            subtotal,
+            total: subtotal,
+            loyaltyPoints: cartPoints(state.cart),
+            payment: {
+              method,
+              status: method === "CASH" ? "VERIFIED" : "MANUAL_REVIEW",
+              reference: method === "SPEI_TRANSFER" ? `SPEI-${orderId.slice(-6).toUpperCase()}` : undefined,
+            },
+            status: method === "CASH" ? "PREPARING" : "CONFIRMED",
+            createdAt: nowIso(),
+          };
+          const printJob: PosPrintJob = {
+            id: createId("print"),
+            orderId,
+            status: "QUEUED",
+            template: "CUSTOMER_TICKET",
+            loyaltyQrUrl: `https://club.mock.balibowlhouse.mx/order/${orderId}`,
+            reviewQrUrl: `https://reviews.mock.balibowlhouse.mx/ticket/${orderId}`,
+            createdAt: nowIso(),
+          };
+          return {
+            orders: [order, ...state.orders],
+            printJobs: [printJob, ...state.printJobs],
+            selectedOrderId: orderId,
+            cart: [],
+          };
+        }),
+      verifySpeiPayment: (orderId) =>
+        set((state) => ({
+          orders: state.orders.map((order) =>
+            order.id === orderId
+              ? { ...order, payment: { ...order.payment, status: "VERIFIED" }, status: "PREPARING" }
+              : order,
+          ),
+        })),
+      markPrintJobPrinted: (printJobId) =>
+        set((state) => ({
+          printJobs: state.printJobs.map((job) => (job.id === printJobId ? { ...job, status: "PRINTED" } : job)),
+        })),
+      resetDemo: () =>
+        set({
+          selectedCategory: "Todo",
+          selectedTableId: "t1",
+          cart: [],
+          cashShift: null,
+          orders: [],
+          printJobs: [],
+          selectedOrderId: null,
+        }),
+      seedDemoOrder: (status) => {
+        const orderId = createId("order_demo");
+        const items: CartItem[] = [
+          {
+            productId: "bali-bowl-salmon",
+            name: "Bali Bowl Salmón",
+            price: 189,
+            quantity: 1,
+            station: "Cocina",
+            routeTarget: "KITCHEN",
+            loyaltyPoints: 19,
+          },
+          {
+            productId: "matcha-limon",
+            name: "Matcha Limón",
+            price: 79,
+            quantity: 1,
+            station: "Barra",
+            routeTarget: "BEVERAGE",
+            loyaltyPoints: 8,
+          },
+        ];
+        const total = cartSubtotal(items);
+        const order: PosOrder = {
+          id: orderId,
+          tableId: "t1",
+          items,
+          subtotal: total,
+          total,
+          loyaltyPoints: cartPoints(items),
+          payment: {
+            method: "SPEI_TRANSFER",
+            status: status === "verified" ? "VERIFIED" : "MANUAL_REVIEW",
+            reference: `SPEI-${orderId.slice(-6).toUpperCase()}`,
+          },
+          status: status === "verified" ? "PREPARING" : "CONFIRMED",
+          createdAt: nowIso(),
+        };
+        set({
+          selectedCategory: "Todo",
+          selectedTableId: "t1",
+          cart: [],
+          cashShift: {
+            id: createId("shift_demo"),
+            status: "OPEN",
+            openingAmount: 1500,
+            openedAt: nowIso(),
+          },
+          orders: [order],
+          printJobs: [
+            {
+              id: createId("print_demo"),
+              orderId,
+              status: "QUEUED",
+              template: "CUSTOMER_TICKET",
+              loyaltyQrUrl: `https://club.mock.balibowlhouse.mx/order/${orderId}`,
+              reviewQrUrl: `https://reviews.mock.balibowlhouse.mx/ticket/${orderId}`,
+              createdAt: nowIso(),
+            },
+          ],
+          selectedOrderId: orderId,
+        });
+      },
+    }),
+    {
+      name: "balibowlhouse.pos.phase1a",
+      partialize: (state) => ({
+        selectedCategory: state.selectedCategory,
+        selectedTableId: state.selectedTableId,
+        cart: state.cart,
+        cashShift: state.cashShift,
+        orders: state.orders,
+        printJobs: state.printJobs,
+        selectedOrderId: state.selectedOrderId,
+      }),
+    },
+  ),
+);
+
+export function selectCurrentTicket(state: PosState) {
+  const selectedOrder = state.orders.find((order) => order.id === state.selectedOrderId) ?? state.orders[0];
+  if (!selectedOrder) return null;
+  const printJob = state.printJobs.find((job) => job.orderId === selectedOrder.id);
+  const table = state.tables.find((item) => item.id === selectedOrder.tableId);
+  return { order: selectedOrder, printJob, table };
+}
+
+export function formatMxCurrency(value: number) {
+  return new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" }).format(value);
+}

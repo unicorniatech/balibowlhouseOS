@@ -1,0 +1,67 @@
+# Roadmap técnico
+
+## Phase 0 - Foundation
+
+- Proyecto Next.js base.
+- shadcn/ui y Tailwind.
+- Prisma schema normalizado.
+- Seed mock.
+- Estructura modular.
+- Provider interfaces.
+- ADRs y diagramas.
+
+## Phase 1A - POS Shell Funcional
+
+- Catálogo mock navegable. Implementado.
+- Carrito POS con Zustand persistido. Implementado.
+- Mesas. Implementado.
+- Crear pedido mock. Implementado.
+- Pago mock efectivo/SPEI manual. Implementado.
+- CashShift abierto/cerrado. Implementado.
+- PaymentVerification preparado en schema para SPEI.
+- PrintJob mock para ticket cliente. Implementado.
+- QR Loyalty y QR Reseña en ticket. Implementado como simulación visual.
+
+## Phase 1B - KDS y Barra
+
+- Tickets por estación.
+- RoutingRule por producto/categoría.
+- Estados: pendiente, preparando, listo, entregado.
+- Reimpresión mock.
+
+## Phase 2 - Inventario, Recetas y Producción
+
+- Consumo automático por venta.
+- Movimientos de inventario.
+- Producción por lote.
+- Merma.
+- Compras y recepción.
+
+## Phase 3 - CRM, Loyalty y Reviews
+
+- Perfil cliente.
+- Historial de pedidos.
+- Puntos y recompensas.
+- ReviewCampaign en ticket.
+- Validación manual inicial.
+
+## Phase 4 - QR, PWA y WhatsApp Mock
+
+- Customer PWA.
+- QR ordering simulado.
+- WhatsApp bot mock.
+- Rewards y club.
+
+## Phase 5 - Offline Sync
+
+- Persistencia local real.
+- Cola offline.
+- Reconciliación.
+- Conflictos.
+
+## Phase 6 - Integraciones reales
+
+- Mercado Pago.
+- WhatsApp Business.
+- Delivery APIs.
+- OCR real.
