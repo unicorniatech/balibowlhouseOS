@@ -54,6 +54,7 @@ type PosWorkspaceProps = {
 };
 
 export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
+  const [customerDraft, setCustomerDraft] = useState({ name: "", phone: "" });
   const [builder, setBuilder] = useState({
     base: builderOptions.base[0],
     protein: builderOptions.protein[0],
@@ -141,7 +142,7 @@ export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
   }
 
   async function checkoutAndPersist(method: PosPayment["method"]) {
-    checkout(method);
+    checkout(method, customerDraft);
     const state = usePosStore.getState();
     const order = state.orders.find((item) => item.id === state.selectedOrderId) ?? state.orders[0];
     if (!order) return;
@@ -152,6 +153,7 @@ export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
       cashShift: state.cashShift,
     });
     setPersistenceResult(result.mode === "prisma" ? "prisma" : "error", result.message);
+    if (result.ok) setCustomerDraft({ name: "", phone: "" });
   }
 
   async function verifySpeiAndPersist(orderId: string) {
@@ -353,6 +355,38 @@ export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
               )}
 
               <Separator />
+              <div className="space-y-3 rounded-md border border-border p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium">Cliente Club Bali</p>
+                    <p className="text-xs text-muted-foreground">Opcional: teléfono para CRM, puntos y reseña.</p>
+                  </div>
+                  <Badge variant="outline">$10 = 1 pt</Badge>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    Nombre
+                    <input
+                      data-testid="pos-customer-name"
+                      className="h-9 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:border-primary"
+                      value={customerDraft.name}
+                      onChange={(event) => setCustomerDraft((current) => ({ ...current, name: event.target.value }))}
+                      placeholder="Mariana Club"
+                    />
+                  </label>
+                  <label className="grid gap-1 text-xs font-medium text-muted-foreground">
+                    Teléfono
+                    <input
+                      data-testid="pos-customer-phone"
+                      className="h-9 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:border-primary"
+                      value={customerDraft.phone}
+                      onChange={(event) => setCustomerDraft((current) => ({ ...current, phone: event.target.value }))}
+                      placeholder="+52 55 1234 5678"
+                    />
+                  </label>
+                </div>
+              </div>
+
               <div className="space-y-2">
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">Subtotal</span>
@@ -477,13 +511,22 @@ export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
                       </div>
                       <p className="mt-1 text-xs text-muted-foreground">
                         {currentTicket.table?.label} · {formatMxCurrency(currentTicket.order.total)} ·{" "}
-                        {currentTicket.order.loyaltyPoints} pts
+                        {currentTicket.order.loyaltyPoints} pts ganados
                       </p>
+                      {currentTicket.order.customerName || currentTicket.order.customerPhone ? (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Cliente: {currentTicket.order.customerName ?? "Club Bali"} {currentTicket.order.customerPhone ? `· ${currentTicket.order.customerPhone}` : ""}
+                        </p>
+                      ) : null}
                     </div>
                     {currentTicket.printJob ? (
                       <>
+                        <div className="grid gap-2 rounded-md border border-border bg-secondary/30 p-3 text-xs text-muted-foreground">
+                          <p>Escanea para ver tus puntos en Club Bali.</p>
+                          <p>Ayúdanos con una reseña y gana puntos.</p>
+                        </div>
                         <div className="grid grid-cols-2 gap-3">
-                          <MiniQr label="QR Loyalty" url={currentTicket.printJob.loyaltyQrUrl} />
+                          <MiniQr label="QR Loyalty / Club Bali" url={currentTicket.printJob.loyaltyQrUrl} />
                           <MiniQr label="QR Reseña" url={currentTicket.printJob.reviewQrUrl} />
                         </div>
                         <Button

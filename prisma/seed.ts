@@ -451,7 +451,7 @@ async function main() {
 
   const customer = await prisma.customer.upsert({
     where: { phone: "+525500000001" },
-    update: { name: "Ana Valeria", source: "QR" },
+    update: { name: "Ana Valeria", source: "QR", email: "ana.mock@example.com" },
     create: {
       name: "Ana Valeria",
       phone: "+525500000001",
@@ -460,6 +460,100 @@ async function main() {
       loyaltyAccount: { create: { points: 120, tier: "CLUB_BALI" } },
     },
   });
+  const [mariana, rodrigo, luisa] = await Promise.all([
+    prisma.customer.upsert({
+      where: { phone: "+525512345678" },
+      update: { name: "Mariana Club", email: "mariana.club@example.com", source: "POS" },
+      create: { name: "Mariana Club", phone: "+525512345678", email: "mariana.club@example.com", source: "POS" },
+    }),
+    prisma.customer.upsert({
+      where: { phone: "+525576543210" },
+      update: { name: "Rodrigo Embajador", email: "rodrigo.bali@example.com", source: "REFERRAL" },
+      create: { name: "Rodrigo Embajador", phone: "+525576543210", email: "rodrigo.bali@example.com", source: "REFERRAL" },
+    }),
+    prisma.customer.upsert({
+      where: { phone: "+525500002222" },
+      update: { name: "Luisa Dormida", email: "luisa.mock@example.com", source: "QR" },
+      create: { name: "Luisa Dormida", phone: "+525500002222", email: "luisa.mock@example.com", source: "QR" },
+    }),
+  ]);
+
+  await Promise.all([
+    prisma.loyaltyAccount.upsert({
+      where: { customerId: customer.id },
+      update: { points: 120, tier: "CLUB_BALI" },
+      create: { customerId: customer.id, points: 120, tier: "CLUB_BALI" },
+    }),
+    prisma.loyaltyAccount.upsert({
+      where: { customerId: mariana.id },
+      update: { points: 74, tier: "CLUB" },
+      create: { customerId: mariana.id, points: 74, tier: "CLUB" },
+    }),
+    prisma.loyaltyAccount.upsert({
+      where: { customerId: rodrigo.id },
+      update: { points: 210, tier: "VIP" },
+      create: { customerId: rodrigo.id, points: 210, tier: "VIP" },
+    }),
+    prisma.loyaltyAccount.upsert({
+      where: { customerId: luisa.id },
+      update: { points: 18, tier: "CLUB" },
+      create: { customerId: luisa.id, points: 18, tier: "CLUB" },
+    }),
+  ]);
+
+  const rewards = await Promise.all([
+    prisma.reward.upsert({
+      where: { id: "reward_extra_aguacate_mock" },
+      update: { name: "Extra aguacate", pointsCost: 35, isActive: true },
+      create: { id: "reward_extra_aguacate_mock", name: "Extra aguacate", description: "Canje mock para toppings.", pointsCost: 35 },
+    }),
+    prisma.reward.upsert({
+      where: { id: "reward_birthday_mock" },
+      update: { name: "Bebida cumpleañera", pointsCost: 60, isActive: true },
+      create: { id: "reward_birthday_mock", name: "Bebida cumpleañera", description: "Bebida mock de Club Bali.", pointsCost: 60 },
+    }),
+    prisma.reward.upsert({
+      where: { id: "reward_bowl_upgrade_mock" },
+      update: { name: "Upgrade bowl", pointsCost: 90, isActive: true },
+      create: { id: "reward_bowl_upgrade_mock", name: "Upgrade bowl", description: "Upgrade mock para bowls.", pointsCost: 90 },
+    }),
+  ]);
+
+  const reviewCampaign = await prisma.reviewCampaign.upsert({
+    where: { id: "review_campaign_google_mock" },
+    update: { branchId: branch.id, name: "Primera reseña Google Mock", isActive: true },
+    create: {
+      id: "review_campaign_google_mock",
+      branchId: branch.id,
+      name: "Primera reseña Google Mock",
+      channel: "GOOGLE",
+      qrSlug: "club-bali-review-mock",
+      isActive: true,
+    },
+  });
+  await prisma.reviewReward.upsert({
+    where: { id: "review_reward_first_review_points" },
+    update: { reviewCampaignId: reviewCampaign.id, rewardId: rewards[0].id, points: 25, onlyFirstReview: true, requiresApproval: true },
+    create: { id: "review_reward_first_review_points", reviewCampaignId: reviewCampaign.id, rewardId: rewards[0].id, points: 25 },
+  });
+
+  await Promise.all([
+    prisma.referral.upsert({
+      where: { id: "referral_rodrigo_ana" },
+      update: { status: "COMPLETED" },
+      create: { id: "referral_rodrigo_ana", referrerCustomerId: rodrigo.id, referredCustomerId: customer.id, status: "COMPLETED" },
+    }),
+    prisma.referral.upsert({
+      where: { id: "referral_rodrigo_mariana" },
+      update: { status: "COMPLETED" },
+      create: { id: "referral_rodrigo_mariana", referrerCustomerId: rodrigo.id, referredCustomerId: mariana.id, status: "COMPLETED" },
+    }),
+    prisma.ambassadorProfile.upsert({
+      where: { customerId: rodrigo.id },
+      update: { status: "ACTIVE" },
+      create: { customerId: rodrigo.id, code: "BALI-RODRIGO", status: "ACTIVE" },
+    }),
+  ]);
 
   await Promise.all([
     prisma.printTemplate.upsert({
@@ -582,6 +676,71 @@ async function main() {
     },
   });
 
+  const customerLoyalty = await prisma.loyaltyAccount.findUniqueOrThrow({ where: { customerId: customer.id } });
+  const marianaLoyalty = await prisma.loyaltyAccount.findUniqueOrThrow({ where: { customerId: mariana.id } });
+  const rodrigoLoyalty = await prisma.loyaltyAccount.findUniqueOrThrow({ where: { customerId: rodrigo.id } });
+  await Promise.all([
+    prisma.loyaltyTransaction.upsert({
+      where: { id: "loyalty_tx_seed_order_ana" },
+      update: { points: 26, reason: "Compra POS seed", reference: `ORDER:${order.id}` },
+      create: { id: "loyalty_tx_seed_order_ana", loyaltyAccountId: customerLoyalty.id, type: "EARNED", points: 26, reason: "Compra POS seed", reference: `ORDER:${order.id}` },
+    }),
+    prisma.loyaltyTransaction.upsert({
+      where: { id: "loyalty_tx_seed_review_ana" },
+      update: { points: 25, reason: "Primera reseña validada", reference: "REVIEW:review_intent_seed_rewarded" },
+      create: { id: "loyalty_tx_seed_review_ana", loyaltyAccountId: customerLoyalty.id, type: "EARNED", points: 25, reason: "Primera reseña validada", reference: "REVIEW:review_intent_seed_rewarded" },
+    }),
+    prisma.loyaltyTransaction.upsert({
+      where: { id: "loyalty_tx_seed_mariana_purchase" },
+      update: { points: 18, reason: "Compra POS mock", reference: "ORDER:mock-mariana" },
+      create: { id: "loyalty_tx_seed_mariana_purchase", loyaltyAccountId: marianaLoyalty.id, type: "EARNED", points: 18, reason: "Compra POS mock", reference: "ORDER:mock-mariana" },
+    }),
+    prisma.loyaltyTransaction.upsert({
+      where: { id: "loyalty_tx_seed_rodrigo_referral" },
+      update: { points: 30, reason: "Referido mock completado", reference: "REFERRAL:referral_rodrigo_ana" },
+      create: { id: "loyalty_tx_seed_rodrigo_referral", loyaltyAccountId: rodrigoLoyalty.id, type: "EARNED", points: 30, reason: "Referido mock completado", reference: "REFERRAL:referral_rodrigo_ana" },
+    }),
+  ]);
+
+  await Promise.all([
+    prisma.customerReviewIntent.upsert({
+      where: { id: "review_intent_seed_order" },
+      update: { customerId: customer.id, orderId: order.id, status: "MANUAL_REVIEW" },
+      create: {
+        id: "review_intent_seed_order",
+        reviewCampaignId: reviewCampaign.id,
+        customerId: customer.id,
+        orderId: order.id,
+        status: "MANUAL_REVIEW",
+        reviewUrl: "/reviews?intent=review_intent_seed_order",
+      },
+    }),
+    prisma.customerReviewIntent.upsert({
+      where: { id: "review_intent_seed_rewarded" },
+      update: { customerId: customer.id, status: "REWARDED", approvedAt: new Date(), rewardedAt: new Date() },
+      create: {
+        id: "review_intent_seed_rewarded",
+        reviewCampaignId: reviewCampaign.id,
+        customerId: customer.id,
+        status: "REWARDED",
+        reviewUrl: "/reviews?intent=review_intent_seed_rewarded",
+        approvedAt: new Date(),
+        rewardedAt: new Date(),
+      },
+    }),
+    prisma.customerReviewIntent.upsert({
+      where: { id: "review_intent_seed_mariana" },
+      update: { customerId: mariana.id, status: "MANUAL_REVIEW" },
+      create: {
+        id: "review_intent_seed_mariana",
+        reviewCampaignId: reviewCampaign.id,
+        customerId: mariana.id,
+        status: "MANUAL_REVIEW",
+        reviewUrl: "/reviews?intent=review_intent_seed_mariana",
+      },
+    }),
+  ]);
+
   const [kitchenTicket, beverageTicket] = await Promise.all([
     prisma.kitchenTicket.upsert({
       where: { id: kitchenTicketId },
@@ -618,8 +777,9 @@ async function main() {
       orderId: order.id,
       status: "QUEUED",
       payload: {
-        loyaltyQrUrl: `https://club.mock.balibowlhouse.mx/order/${order.id}`,
-        reviewQrUrl: `https://reviews.mock.balibowlhouse.mx/ticket/${order.id}`,
+        loyaltyQrUrl: `/club?customer=${customer.id}`,
+        reviewQrUrl: "/reviews?intent=review_intent_seed_order",
+        loyaltyPointsEarned: 26,
       },
       offlineQueuedAt: new Date(),
     },
@@ -668,7 +828,7 @@ async function main() {
     },
   });
 
-  console.log("Seed Phase 2 OK: inventario, recetas, costos, producción mock y flujo operativo persistidos.");
+  console.log("Seed Phase 3 OK: inventario, CRM, loyalty, reviews, club PWA y flujo operativo persistidos.");
 }
 
 main()

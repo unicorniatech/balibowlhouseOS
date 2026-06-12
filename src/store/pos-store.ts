@@ -41,9 +41,17 @@ export type PosPayment = {
   reference?: string;
 };
 
+export type PosCustomerDraft = {
+  name?: string;
+  phone?: string;
+};
+
 export type PosOrder = {
   id: string;
   tableId: string;
+  customerId?: string;
+  customerName?: string;
+  customerPhone?: string;
   items: CartItem[];
   subtotal: number;
   total: number;
@@ -84,7 +92,7 @@ type PosState = {
   clearCart: () => void;
   openCashShift: (openingAmount: number) => void;
   closeCashShift: () => void;
-  checkout: (method: PosPayment["method"]) => void;
+  checkout: (method: PosPayment["method"], customer?: PosCustomerDraft) => void;
   verifySpeiPayment: (orderId: string) => void;
   markPrintJobPrinted: (printJobId: string) => void;
   updateStationTicketStatus: (ticketId: string, status: OperationalStatus) => void;
@@ -113,8 +121,8 @@ function cartSubtotal(cart: CartItem[]) {
   return cart.reduce((total, item) => total + item.price * item.quantity, 0);
 }
 
-function cartPoints(cart: CartItem[]) {
-  return cart.reduce((total, item) => total + item.loyaltyPoints * item.quantity, 0);
+function loyaltyPointsForAmount(amount: number) {
+  return Math.floor(amount / 10);
 }
 
 function stationItems(cart: CartItem[], station: StationTicket["station"]) {
@@ -220,18 +228,22 @@ export const usePosStore = create<PosState>()(
             },
           };
         }),
-      checkout: (method) =>
+      checkout: (method, customer) =>
         set((state) => {
           if (!state.cashShift || state.cashShift.status !== "OPEN" || state.cart.length === 0) return state;
           const subtotal = cartSubtotal(state.cart);
           const orderId = createId("order");
+          const phone = customer?.phone?.trim();
+          const name = customer?.name?.trim();
           const order: PosOrder = {
             id: orderId,
             tableId: state.selectedTableId,
+            customerName: name || undefined,
+            customerPhone: phone || undefined,
             items: state.cart,
             subtotal,
             total: subtotal,
-            loyaltyPoints: cartPoints(state.cart),
+            loyaltyPoints: loyaltyPointsForAmount(subtotal),
             payment: {
               method,
               status: method === "CASH" ? "VERIFIED" : "MANUAL_REVIEW",
@@ -246,8 +258,8 @@ export const usePosStore = create<PosState>()(
             orderId,
             status: "QUEUED",
             template: "CUSTOMER_TICKET",
-            loyaltyQrUrl: `https://club.mock.balibowlhouse.mx/order/${orderId}`,
-            reviewQrUrl: `https://reviews.mock.balibowlhouse.mx/ticket/${orderId}`,
+            loyaltyQrUrl: `/club?order=${orderId}`,
+            reviewQrUrl: `/reviews?order=${orderId}`,
             createdAt: nowIso(),
           };
           return {
@@ -325,17 +337,19 @@ export const usePosStore = create<PosState>()(
             quantity: 1,
             station: "Barra",
             routeTarget: "BEVERAGE",
-            loyaltyPoints: 8,
+          loyaltyPoints: 8,
           },
         ];
         const total = cartSubtotal(items);
         const order: PosOrder = {
           id: orderId,
           tableId: "t1",
+          customerName: "Mariana Club",
+          customerPhone: "+525512345678",
           items,
           subtotal: total,
           total,
-          loyaltyPoints: cartPoints(items),
+          loyaltyPoints: loyaltyPointsForAmount(total),
           payment: {
             method: "SPEI_TRANSFER",
             status: status === "verified" ? "VERIFIED" : "MANUAL_REVIEW",
@@ -363,8 +377,8 @@ export const usePosStore = create<PosState>()(
               orderId,
               status: "QUEUED",
               template: "CUSTOMER_TICKET",
-              loyaltyQrUrl: `https://club.mock.balibowlhouse.mx/order/${orderId}`,
-              reviewQrUrl: `https://reviews.mock.balibowlhouse.mx/ticket/${orderId}`,
+              loyaltyQrUrl: `/club?order=${orderId}`,
+              reviewQrUrl: `/reviews?order=${orderId}`,
               createdAt: nowIso(),
             },
           ],

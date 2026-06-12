@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getPrisma } from "@/lib/prisma/client";
+import { attachCustomerToOrder, awardSalePointsForVerifiedOrder } from "@/server/actions/customer-engagement";
 import { consumeInventoryForPaidOrder } from "@/server/actions/inventory-service";
 import type { CartItem, CashShiftState, OperationalStatus, PosOrder, PosPayment, PosPrintJob, StationTicket } from "@/store/pos-store";
 
@@ -250,6 +251,14 @@ export async function persistOperationalOrder(payload: OperationalOrderPayload):
       },
     });
 
+    const engagement = await attachCustomerToOrder({
+      orderId: payload.order.id,
+      customerName: payload.order.customerName,
+      customerPhone: payload.order.customerPhone,
+      total: payload.order.total,
+      paymentVerified: payload.order.payment.status === "VERIFIED",
+    });
+
     const persistedItems = await prisma.orderItem.findMany({ where: { orderId: payload.order.id } });
     for (const ticket of payload.stationTickets) {
       await prisma.kitchenTicket.upsert({
@@ -287,8 +296,9 @@ export async function persistOperationalOrder(payload: OperationalOrderPayload):
           orderId: payload.order.id,
           status: payload.printJob.status,
           payload: {
-            loyaltyQrUrl: payload.printJob.loyaltyQrUrl,
-            reviewQrUrl: payload.printJob.reviewQrUrl,
+            loyaltyQrUrl: engagement.customerId ? `/club?customer=${engagement.customerId}` : payload.printJob.loyaltyQrUrl,
+            reviewQrUrl: engagement.reviewIntentId ? `/reviews?intent=${engagement.reviewIntentId}` : payload.printJob.reviewQrUrl,
+            loyaltyPointsEarned: engagement.loyaltyPointsEarned ?? payload.order.loyaltyPoints,
             orderId: payload.order.id,
           },
           offlineQueuedAt: new Date(payload.printJob.createdAt),
@@ -351,10 +361,15 @@ export async function persistPaymentVerification(orderId: string, payment: PosPa
     });
     if (payment.status === "VERIFIED") {
       await consumeInventoryForPaidOrder(orderId);
+      await awardSalePointsForVerifiedOrder(orderId);
     }
     revalidatePath("/pos");
     revalidatePath("/inventory");
     revalidatePath("/recipes");
+    revalidatePath("/crm");
+    revalidatePath("/loyalty");
+    revalidatePath("/reviews");
+    revalidatePath("/club");
     return { ok: true, mode: "prisma", message: "SPEI verificado en Prisma." };
   } catch (error) {
     return { ok: false, mode: "offline", message: prismaErrorMessage(error) };
@@ -404,6 +419,7 @@ export async function loadOperationalSnapshot(): Promise<PersistedOperationalSna
         include: {
           items: true,
           payments: true,
+          customer: true,
           kitchenTickets: { include: { items: { include: { orderItem: true } } } },
         },
       }),
@@ -425,9 +441,12 @@ export async function loadOperationalSnapshot(): Promise<PersistedOperationalSna
       orders: orders.map((order) => ({
         id: order.id,
         tableId: order.notes?.replace("Mesa local: ", "") || "t1",
+        customerId: order.customerId ?? undefined,
+        customerName: order.customer?.name,
+        customerPhone: order.customer?.phone ?? undefined,
         subtotal: Number(order.subtotal),
         total: Number(order.total),
-        loyaltyPoints: 0,
+        loyaltyPoints: Math.floor(Number(order.total) / 10),
         payment: {
           method: order.payments[0]?.method === "SPEI_TRANSFER" ? "SPEI_TRANSFER" : "CASH",
           status: order.payments[0]?.status === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : "VERIFIED",
