@@ -18,12 +18,14 @@ export type InventoryIngredientRow = {
 export type InventoryMovementRow = {
   id: string;
   ingredientName: string;
+  ingredientId: string;
   type: string;
   quantity: number;
   unit: string;
   unitCost: number | null;
   reference: string | null;
   notes: string | null;
+  userName: string;
   createdAt: string;
 };
 
@@ -55,6 +57,41 @@ export type InventorySnapshot = {
 
 const branchId = "branch_balibowlhouse_centro";
 const mainLocationId = "location_main_mock";
+const tenantId = "tenant_balibowlhouse";
+const mockUserId = "user_cashier_mock";
+
+export type InventoryActionResult = {
+  ok: boolean;
+  message: string;
+};
+
+type PurchaseInput = {
+  ingredientId: string;
+  quantity: number;
+  unitCost: number;
+  supplierName: string;
+  idempotencyKey: string;
+};
+
+type AdjustmentInput = {
+  ingredientId: string;
+  quantity: number;
+  reason: string;
+  idempotencyKey: string;
+};
+
+type WasteInput = {
+  ingredientId: string;
+  quantity: number;
+  reason: string;
+  idempotencyKey: string;
+};
+
+type ProductionInput = {
+  preparation: "PONZU";
+  quantityProduced: number;
+  idempotencyKey: string;
+};
 
 function decimalToNumber(value: unknown) {
   return Number(value ?? 0);
@@ -141,12 +178,14 @@ export async function loadInventorySnapshot(): Promise<InventorySnapshot> {
       movements: movements.map((movement) => ({
         id: movement.id,
         ingredientName: movement.ingredient.name,
+        ingredientId: movement.ingredientId,
         type: movement.type,
         quantity: decimalToNumber(movement.quantity),
         unit: movement.ingredient.unit,
         unitCost: movement.unitCost === null ? null : decimalToNumber(movement.unitCost),
         reference: movement.reference,
         notes: movement.notes,
+        userName: "Sofi Caja",
         createdAt: movement.createdAt.toISOString(),
       })),
       recipes: recipeRows,
@@ -162,6 +201,215 @@ export async function loadInventorySnapshot(): Promise<InventorySnapshot> {
     };
   } catch {
     return { connected: false, ingredients: [], movements: [], recipes: [], alerts: [], recentProduction: [] };
+  }
+}
+
+async function auditInventoryAction(action: string, entityId: string, after: Record<string, unknown>) {
+  const prisma = getPrisma();
+  await prisma.auditLog.create({
+    data: {
+      tenantId,
+      branchId,
+      userId: mockUserId,
+      action,
+      entityName: "InventoryMovement",
+      entityId,
+      after: JSON.parse(JSON.stringify(after)) as object,
+      metadata: { phase: "2B", source: "manual-ui" },
+    },
+  });
+}
+
+async function ensureMainLocation() {
+  const prisma = getPrisma();
+  return prisma.inventoryLocation.upsert({
+    where: { id: mainLocationId },
+    update: {},
+    create: { id: mainLocationId, branchId, name: "Almacén principal", type: "MAIN" },
+  });
+}
+
+async function assertIdempotency(reference: string) {
+  const prisma = getPrisma();
+  const existing = await prisma.inventoryMovement.findFirst({ where: { reference } });
+  return Boolean(existing);
+}
+
+async function currentStock(ingredientId: string) {
+  const stockItem = await ensureStockItem(ingredientId, mainLocationId);
+  return { stockItem, stock: decimalToNumber(stockItem.quantity) };
+}
+
+function validatePositive(value: number, label: string) {
+  if (!Number.isFinite(value) || value <= 0) {
+    return `${label} debe ser mayor a cero.`;
+  }
+  return null;
+}
+
+function revalidateInventoryViews() {
+  revalidatePath("/inventory");
+  revalidatePath("/recipes");
+  revalidatePath("/reports");
+}
+
+export async function registerPurchaseReceipt(input: PurchaseInput): Promise<InventoryActionResult> {
+  try {
+    const quantityError = validatePositive(input.quantity, "La cantidad");
+    const costError = validatePositive(input.unitCost, "El costo unitario");
+    if (quantityError || costError) return { ok: false, message: quantityError ?? costError ?? "Datos inválidos." };
+    const prisma = getPrisma();
+    await ensureMainLocation();
+    const reference = `PURCHASE_RECEIPT:${input.idempotencyKey}`;
+    if (await assertIdempotency(reference)) return { ok: true, message: "Recepción ya registrada." };
+    const stockItem = await ensureStockItem(input.ingredientId, mainLocationId);
+    const movement = await prisma.$transaction(async (tx) => {
+      await tx.stockItem.update({ where: { id: stockItem.id }, data: { quantity: { increment: input.quantity } } });
+      return tx.inventoryMovement.create({
+        data: {
+          ingredientId: input.ingredientId,
+          locationId: mainLocationId,
+          type: "PURCHASE_RECEIPT",
+          quantity: input.quantity,
+          unitCost: input.unitCost,
+          reference,
+          notes: `Proveedor mock: ${input.supplierName || "Proveedor mock"}`,
+        },
+      });
+    });
+    await auditInventoryAction("INVENTORY_PURCHASE_RECEIPT", movement.id, input);
+    revalidateInventoryViews();
+    return { ok: true, message: "Recepción registrada y stock actualizado." };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "No se pudo registrar la recepción." };
+  }
+}
+
+export async function registerManualAdjustment(input: AdjustmentInput): Promise<InventoryActionResult> {
+  try {
+    if (!Number.isFinite(input.quantity) || input.quantity === 0) return { ok: false, message: "El ajuste debe ser positivo o negativo." };
+    const prisma = getPrisma();
+    await ensureMainLocation();
+    const reference = `MANUAL_ADJUSTMENT:${input.idempotencyKey}`;
+    if (await assertIdempotency(reference)) return { ok: true, message: "Ajuste ya registrado." };
+    const { stockItem, stock } = await currentStock(input.ingredientId);
+    if (stock + input.quantity < 0) return { ok: false, message: `Stock insuficiente. Disponible: ${stock}.` };
+    const movement = await prisma.$transaction(async (tx) => {
+      await tx.stockItem.update({ where: { id: stockItem.id }, data: { quantity: { increment: input.quantity } } });
+      return tx.inventoryMovement.create({
+        data: {
+          ingredientId: input.ingredientId,
+          locationId: mainLocationId,
+          type: "MANUAL_ADJUSTMENT",
+          quantity: input.quantity,
+          reference,
+          notes: input.reason,
+        },
+      });
+    });
+    await auditInventoryAction("INVENTORY_MANUAL_ADJUSTMENT", movement.id, input);
+    revalidateInventoryViews();
+    return { ok: true, message: "Ajuste manual registrado." };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "No se pudo registrar el ajuste." };
+  }
+}
+
+export async function registerWaste(input: WasteInput): Promise<InventoryActionResult> {
+  try {
+    const quantityError = validatePositive(input.quantity, "La merma");
+    if (quantityError) return { ok: false, message: quantityError };
+    const prisma = getPrisma();
+    await ensureMainLocation();
+    const reference = `WASTE:${input.idempotencyKey}`;
+    if (await assertIdempotency(reference)) return { ok: true, message: "Merma ya registrada." };
+    const { stockItem, stock } = await currentStock(input.ingredientId);
+    if (stock - input.quantity < 0) return { ok: false, message: `Stock insuficiente para merma. Disponible: ${stock}.` };
+    const lastCost = await prisma.inventoryMovement.findFirst({
+      where: { ingredientId: input.ingredientId, unitCost: { not: null } },
+      orderBy: { createdAt: "desc" },
+    });
+    const movement = await prisma.$transaction(async (tx) => {
+      await tx.stockItem.update({ where: { id: stockItem.id }, data: { quantity: { decrement: input.quantity } } });
+      return tx.inventoryMovement.create({
+        data: {
+          ingredientId: input.ingredientId,
+          locationId: mainLocationId,
+          type: "WASTE",
+          quantity: -input.quantity,
+          unitCost: lastCost?.unitCost,
+          reference,
+          notes: input.reason,
+        },
+      });
+    });
+    await auditInventoryAction("INVENTORY_WASTE", movement.id, input);
+    revalidateInventoryViews();
+    return { ok: true, message: "Merma registrada y stock descontado." };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "No se pudo registrar la merma." };
+  }
+}
+
+export async function registerSimpleProduction(input: ProductionInput): Promise<InventoryActionResult> {
+  try {
+    const quantityError = validatePositive(input.quantityProduced, "La producción");
+    if (quantityError) return { ok: false, message: quantityError };
+    const prisma = getPrisma();
+    await ensureMainLocation();
+    const reference = `PRODUCTION:${input.preparation}:${input.idempotencyKey}`;
+    if (await assertIdempotency(reference)) return { ok: true, message: "Producción ya registrada." };
+
+    const lemon = await prisma.ingredient.findFirstOrThrow({ where: { branchId, name: { equals: "limón", mode: "insensitive" } } });
+    const ponzu = await prisma.ingredient.findFirstOrThrow({ where: { branchId, name: { equals: "ponzu", mode: "insensitive" } } });
+    const lemonNeeded = input.quantityProduced * 0.3;
+    const lemonStock = await currentStock(lemon.id);
+    const ponzuStock = await ensureStockItem(ponzu.id, mainLocationId);
+    if (lemonStock.stock - lemonNeeded < 0) return { ok: false, message: `Stock insuficiente de limón. Disponible: ${lemonStock.stock}.` };
+
+    const batchCode = `PROD-PONZU-${input.idempotencyKey.slice(-6).toUpperCase()}`;
+    const batch = await prisma.$transaction(async (tx) => {
+      const productionBatch = await tx.productionBatch.create({
+        data: {
+          branchId,
+          batchCode,
+          status: "COMPLETED",
+          producedQty: input.quantityProduced,
+          producedUnit: "l",
+          completedAt: new Date(),
+          inputs: { create: { ingredientId: lemon.id, quantity: lemonNeeded } },
+          outputs: { create: { ingredientId: ponzu.id, quantity: input.quantityProduced } },
+        },
+      });
+      await tx.stockItem.update({ where: { id: lemonStock.stockItem.id }, data: { quantity: { decrement: lemonNeeded } } });
+      await tx.stockItem.update({ where: { id: ponzuStock.id }, data: { quantity: { increment: input.quantityProduced } } });
+      await tx.inventoryMovement.create({
+        data: {
+          ingredientId: lemon.id,
+          locationId: mainLocationId,
+          type: "PRODUCTION_CONSUMPTION",
+          quantity: -lemonNeeded,
+          reference,
+          notes: `Input producción ${batchCode}`,
+        },
+      });
+      await tx.inventoryMovement.create({
+        data: {
+          ingredientId: ponzu.id,
+          locationId: mainLocationId,
+          type: "PRODUCTION_OUTPUT",
+          quantity: input.quantityProduced,
+          reference,
+          notes: `Output producción ${batchCode}`,
+        },
+      });
+      return productionBatch;
+    });
+    await auditInventoryAction("INVENTORY_SIMPLE_PRODUCTION", batch.id, { ...input, batchCode, lemonNeeded });
+    revalidateInventoryViews();
+    return { ok: true, message: `Producción registrada: ${batchCode}.` };
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : "No se pudo registrar producción." };
   }
 }
 
@@ -279,4 +527,3 @@ export async function consumeInventoryForPaidOrder(orderId: string): Promise<{ c
   revalidatePath("/reports");
   return { consumed: true, message: "Inventario descontado por receta." };
 }
-

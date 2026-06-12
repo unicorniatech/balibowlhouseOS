@@ -1,6 +1,7 @@
 import { AlertTriangle, ArrowDownUp, Boxes, PackageCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { InventoryOperations } from "@/components/domain/inventory-operations";
 import { loadInventorySnapshot, type InventoryHealth } from "@/server/actions/inventory-service";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,7 @@ function movementLabel(type: string) {
     WASTE: "Merma",
     PRODUCTION_CONSUMPTION: "Producción input",
     PRODUCTION_OUTPUT: "Producción output",
+    MANUAL_ADJUSTMENT: "Ajuste manual",
   };
   return labels[type] ?? type;
 }
@@ -82,6 +84,8 @@ export default async function InventoryPage() {
             <CardContent className="font-mono text-3xl font-semibold">{snapshot.movements.length}</CardContent>
           </Card>
         </section>
+
+        <InventoryOperations ingredients={snapshot.ingredients} movements={snapshot.movements} />
 
         <section className="grid gap-4 xl:grid-cols-[1fr_420px]">
           <Card>

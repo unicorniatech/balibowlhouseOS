@@ -65,6 +65,7 @@ enum InventoryMovementType {
   PRODUCTION_OUTPUT
   WASTE
   ADJUSTMENT
+  MANUAL_ADJUSTMENT
   TRANSFER
 }
 
