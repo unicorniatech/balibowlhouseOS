@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getPrisma } from "@/lib/prisma/client";
+import { consumeInventoryForPaidOrder } from "@/server/actions/inventory-service";
 import type { CartItem, CashShiftState, OperationalStatus, PosOrder, PosPayment, PosPrintJob, StationTicket } from "@/store/pos-store";
 
 type PersistenceResult = {
@@ -312,11 +313,17 @@ export async function persistOperationalOrder(payload: OperationalOrderPayload):
       });
     }
 
+    if (payload.order.payment.status === "VERIFIED") {
+      await consumeInventoryForPaidOrder(payload.order.id);
+    }
+
     revalidatePath("/pos");
     revalidatePath("/kds");
     revalidatePath("/beverages");
     revalidatePath("/customer-display");
     revalidatePath("/reports/operational-cut");
+    revalidatePath("/inventory");
+    revalidatePath("/recipes");
     return { ok: true, mode: "prisma", message: "Orden persistida." };
   } catch (error) {
     return { ok: false, mode: "offline", message: prismaErrorMessage(error) };
@@ -342,7 +349,12 @@ export async function persistPaymentVerification(orderId: string, payment: PosPa
         verifiedAt: new Date(),
       },
     });
+    if (payment.status === "VERIFIED") {
+      await consumeInventoryForPaidOrder(orderId);
+    }
     revalidatePath("/pos");
+    revalidatePath("/inventory");
+    revalidatePath("/recipes");
     return { ok: true, mode: "prisma", message: "SPEI verificado en Prisma." };
   } catch (error) {
     return { ok: false, mode: "offline", message: prismaErrorMessage(error) };

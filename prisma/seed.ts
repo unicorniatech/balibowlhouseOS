@@ -27,6 +27,7 @@ const kitchenTicketId = "kitchen_ticket_seed_phase_1c";
 const beverageTicketId = "beverage_ticket_seed_phase_1c";
 const printJobId = "print_seed_phase_1c";
 const cashShiftId = "shift_seed_phase_1c";
+const mainLocationId = "location_main_mock";
 
 async function main() {
   const tenant = await prisma.tenant.upsert({
@@ -186,6 +187,225 @@ async function main() {
         sku: `BBH-${product.id.toUpperCase()}`,
         routeTarget: product.routeTarget,
         variants: { create: { name: "Regular", price: product.price, isDefault: true } },
+      },
+    });
+  }
+
+  await prisma.inventoryLocation.upsert({
+    where: { id: mainLocationId },
+    update: { branchId: branch.id, name: "Almacén principal", type: "MAIN" },
+    create: { id: mainLocationId, branchId: branch.id, name: "Almacén principal", type: "MAIN" },
+  });
+
+  const ingredientSeeds = [
+    ["ingredient_arroz_sushi", "arroz sushi", "kg", 6, 42, 18],
+    ["ingredient_arroz_integral", "arroz integral", "kg", 4, 38, 12],
+    ["ingredient_salmon", "salmón", "kg", 2, 320, 3.5],
+    ["ingredient_atun", "atún", "kg", 2, 280, 3],
+    ["ingredient_tofu", "tofu", "kg", 2, 95, 2.5],
+    ["ingredient_mango", "mango", "kg", 1.5, 64, 4],
+    ["ingredient_pepino", "pepino", "kg", 2, 28, 5],
+    ["ingredient_edamame", "edamame", "kg", 1.5, 110, 4],
+    ["ingredient_zanahoria", "zanahoria", "kg", 2, 24, 5],
+    ["ingredient_ponzu", "ponzu", "l", 1, 82, 2.5],
+    ["ingredient_spicy_mayo", "spicy mayo", "l", 1, 74, 2],
+    ["ingredient_matcha", "matcha", "g", 250, 0.42, 420],
+    ["ingredient_limon", "limón", "kg", 1, 36, 3],
+    ["ingredient_agua_coco", "agua de coco", "l", 2, 29, 5],
+    ["ingredient_aguacate", "aguacate", "kg", 1, 86, 0.28],
+  ] as const;
+
+  const ingredients = new Map<string, { id: string; name: string; unit: string; reorderPoint: number; unitCost: number; stock: number }>();
+  for (const [id, name, unit, reorderPoint, unitCost, stock] of ingredientSeeds) {
+    const ingredient = await prisma.ingredient.upsert({
+      where: { id },
+      update: { branchId: branch.id, name, unit, reorderPoint },
+      create: { id, branchId: branch.id, name, unit, reorderPoint, sku: `BBH-ING-${id.replace("ingredient_", "").toUpperCase()}` },
+    });
+    ingredients.set(name, { id: ingredient.id, name, unit, reorderPoint, unitCost, stock });
+    await prisma.stockItem.upsert({
+      where: { ingredientId_locationId: { ingredientId: ingredient.id, locationId: mainLocationId } },
+      update: {},
+      create: { ingredientId: ingredient.id, locationId: mainLocationId, quantity: stock },
+    });
+    await prisma.inventoryMovement.upsert({
+      where: { id: `movement_purchase_${id}` },
+      update: { quantity: stock, unitCost, reference: "PO-SEED-PHASE-2" },
+      create: {
+        id: `movement_purchase_${id}`,
+        ingredientId: ingredient.id,
+        locationId: mainLocationId,
+        type: "PURCHASE_RECEIPT",
+        quantity: stock,
+        unitCost,
+        reference: "PO-SEED-PHASE-2",
+        notes: "Recepción mock inicial Phase 2.",
+      },
+    });
+  }
+
+  const supplier = await prisma.supplier.upsert({
+    where: { id: "supplier_pacifico_mock" },
+    update: { branchId: branch.id, name: "Proveedor del Pacífico Mock" },
+    create: { id: "supplier_pacifico_mock", branchId: branch.id, name: "Proveedor del Pacífico Mock", phone: "+525500000099" },
+  });
+  const purchaseOrder = await prisma.purchaseOrder.upsert({
+    where: { id: "po_seed_phase_2" },
+    update: { supplierId: supplier.id, status: "RECEIVED", total: 1840 },
+    create: { id: "po_seed_phase_2", supplierId: supplier.id, status: "RECEIVED", total: 1840 },
+  });
+  for (const name of ["salmón", "atún", "matcha", "aguacate"] as const) {
+    const ingredient = ingredients.get(name)!;
+    await prisma.purchaseOrderItem.upsert({
+      where: { id: `poi_seed_${ingredient.id}` },
+      update: { quantity: ingredient.stock, unitCost: ingredient.unitCost },
+      create: { id: `poi_seed_${ingredient.id}`, purchaseOrderId: purchaseOrder.id, ingredientId: ingredient.id, quantity: ingredient.stock, unitCost: ingredient.unitCost },
+    });
+  }
+  await prisma.goodsReceipt.upsert({
+    where: { id: "receipt_seed_phase_2" },
+    update: { notes: "Recepción simple mock de ingredientes clave." },
+    create: { id: "receipt_seed_phase_2", purchaseOrderId: purchaseOrder.id, notes: "Recepción simple mock de ingredientes clave." },
+  });
+
+  const productionBatch = await prisma.productionBatch.upsert({
+    where: { id: "production_batch_ponzu_seed" },
+    update: { status: "COMPLETED", producedQty: 2, producedUnit: "l" },
+    create: {
+      id: "production_batch_ponzu_seed",
+      branchId: branch.id,
+      batchCode: "PROD-PONZU-001",
+      status: "COMPLETED",
+      producedQty: 2,
+      producedUnit: "l",
+      completedAt: new Date(),
+    },
+  });
+  await prisma.productionBatchInput.upsert({
+    where: { id: "production_input_limon_seed" },
+    update: { quantity: 0.6 },
+    create: { id: "production_input_limon_seed", productionBatchId: productionBatch.id, ingredientId: ingredients.get("limón")!.id, quantity: 0.6 },
+  });
+  await prisma.productionBatchOutput.upsert({
+    where: { id: "production_output_ponzu_seed" },
+    update: { quantity: 2 },
+    create: { id: "production_output_ponzu_seed", productionBatchId: productionBatch.id, ingredientId: ingredients.get("ponzu")!.id, quantity: 2 },
+  });
+  await Promise.all([
+    prisma.inventoryMovement.upsert({
+      where: { id: "movement_production_limon_seed" },
+      update: { quantity: -0.6 },
+      create: {
+        id: "movement_production_limon_seed",
+        ingredientId: ingredients.get("limón")!.id,
+        locationId: mainLocationId,
+        type: "PRODUCTION_CONSUMPTION",
+        quantity: -0.6,
+        unitCost: ingredients.get("limón")!.unitCost,
+        reference: productionBatch.batchCode,
+        notes: "Input mock para producción de ponzu.",
+      },
+    }),
+    prisma.inventoryMovement.upsert({
+      where: { id: "movement_production_ponzu_seed" },
+      update: { quantity: 2 },
+      create: {
+        id: "movement_production_ponzu_seed",
+        ingredientId: ingredients.get("ponzu")!.id,
+        locationId: mainLocationId,
+        type: "PRODUCTION_OUTPUT",
+        quantity: 2,
+        unitCost: ingredients.get("ponzu")!.unitCost,
+        reference: productionBatch.batchCode,
+        notes: "Output mock de producción.",
+      },
+    }),
+    prisma.inventoryMovement.upsert({
+      where: { id: "movement_waste_mango_seed" },
+      update: { quantity: -0.2 },
+      create: {
+        id: "movement_waste_mango_seed",
+        ingredientId: ingredients.get("mango")!.id,
+        locationId: mainLocationId,
+        type: "WASTE",
+        quantity: -0.2,
+        unitCost: ingredients.get("mango")!.unitCost,
+        reference: "MERMA-SEED-PHASE-2",
+        notes: "Merma mock por preparación.",
+      },
+    }),
+    prisma.inventoryMovement.upsert({
+      where: { id: "movement_adjustment_aguacate_seed" },
+      update: { quantity: -0.08 },
+      create: {
+        id: "movement_adjustment_aguacate_seed",
+        ingredientId: ingredients.get("aguacate")!.id,
+        locationId: mainLocationId,
+        type: "ADJUSTMENT",
+        quantity: -0.08,
+        unitCost: ingredients.get("aguacate")!.unitCost,
+        reference: "AJUSTE-SEED-PHASE-2",
+        notes: "Ajuste manual mock para dejar alerta crítica visible.",
+      },
+    }),
+  ]);
+
+  const recipeSeeds = [
+    ["bali-bowl-salmon", "Receta Bali Bowl Salmón", "bowl", [["arroz sushi", 0.18], ["salmón", 0.12], ["mango", 0.05], ["pepino", 0.05], ["edamame", 0.04], ["ponzu", 0.03]]],
+    ["tropical-tuna", "Receta Tropical Tuna Bowl", "bowl", [["arroz sushi", 0.18], ["atún", 0.12], ["mango", 0.06], ["pepino", 0.04], ["spicy mayo", 0.03]]],
+    ["veggie-bali", "Receta Veggie Bali Bowl", "bowl", [["arroz integral", 0.18], ["tofu", 0.12], ["edamame", 0.06], ["pepino", 0.05], ["zanahoria", 0.05], ["ponzu", 0.03]]],
+    ["matcha-limon", "Receta Matcha Limón", "vaso", [["matcha", 8], ["limón", 0.05]]],
+    ["agua-coco", "Receta Agua de Coco", "vaso", [["agua de coco", 0.35], ["limón", 0.02]]],
+    ["extra-avocado", "Receta Extra Aguacate", "porción", [["aguacate", 0.08]]],
+  ] as const;
+
+  const latestCostSnapshot = await prisma.costSnapshot.upsert({
+    where: { id: "cost_snapshot_phase_2" },
+    update: { branchId: branch.id, name: "Costeo Phase 2" },
+    create: { id: "cost_snapshot_phase_2", branchId: branch.id, name: "Costeo Phase 2", notes: "Costeo estimado a partir de recetas mock persistidas." },
+  });
+
+  for (const [productId, recipeName, yieldUnit, recipeIngredients] of recipeSeeds) {
+    const recipe = await prisma.recipe.upsert({
+      where: { productId },
+      update: { name: recipeName, yieldQty: 1, yieldUnit },
+      create: { productId, name: recipeName, yieldQty: 1, yieldUnit },
+    });
+    let ingredientCost = 0;
+    for (const [ingredientName, quantity] of recipeIngredients) {
+      const ingredient = ingredients.get(ingredientName)!;
+      const wasteFactor = 0.03;
+      ingredientCost += quantity * ingredient.unitCost * (1 + wasteFactor);
+      await prisma.recipeIngredient.upsert({
+        where: { recipeId_ingredientId: { recipeId: recipe.id, ingredientId: ingredient.id } },
+        update: { quantity, unit: ingredient.unit, wasteFactor },
+        create: { recipeId: recipe.id, ingredientId: ingredient.id, quantity, unit: ingredient.unit, wasteFactor },
+      });
+    }
+    const product = products.find((item) => item.id === productId)!;
+    const laborCost = product.categoryId === drinksCategory.id ? 6 : 18;
+    const packagingCost = product.categoryId === drinksCategory.id ? 5 : 12;
+    const totalCost = ingredientCost + laborCost + packagingCost;
+    await prisma.productCost.upsert({
+      where: { costSnapshotId_productId: { costSnapshotId: latestCostSnapshot.id, productId } },
+      update: {
+        ingredientCost,
+        laborCost,
+        packagingCost,
+        totalCost,
+        targetPrice: product.price,
+        marginPercent: ((product.price - totalCost) / product.price) * 100,
+      },
+      create: {
+        costSnapshotId: latestCostSnapshot.id,
+        productId,
+        ingredientCost,
+        laborCost,
+        packagingCost,
+        totalCost,
+        targetPrice: product.price,
+        marginPercent: ((product.price - totalCost) / product.price) * 100,
+        metadata: { phase: "2", source: "seed" },
       },
     });
   }
@@ -448,7 +668,7 @@ async function main() {
     },
   });
 
-  console.log("Seed Phase 1C OK: branch_balibowlhouse_centro, order_seed_phase_1c, tickets cocina/barra y PrintJob persistidos.");
+  console.log("Seed Phase 2 OK: inventario, recetas, costos, producción mock y flujo operativo persistidos.");
 }
 
 main()
