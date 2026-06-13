@@ -11,7 +11,11 @@
     "db:validate": "prisma validate",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
+    "db:seed:production": "tsx prisma/seed.production.ts",
     "db:studio": "prisma studio",
+    "local:install": "powershell -ExecutionPolicy Bypass -File scripts/windows/install-local.ps1",
+    "local:start": "powershell -ExecutionPolicy Bypass -File scripts/windows/start-local.ps1",
+    "local:backup": "powershell -ExecutionPolicy Bypass -File scripts/windows/backup-local.ps1",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
     "prisma:push": "prisma db push"
