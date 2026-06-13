@@ -219,8 +219,8 @@ async function main() {
   for (const [id, name, unit, reorderPoint, unitCost, stock] of ingredientSeeds) {
     const ingredient = await prisma.ingredient.upsert({
       where: { id },
-      update: { branchId: branch.id, name, unit, reorderPoint },
-      create: { id, branchId: branch.id, name, unit, reorderPoint, sku: `BBH-ING-${id.replace("ingredient_", "").toUpperCase()}` },
+      update: { branchId: branch.id, name, unit, reorderPoint, averageCost: unitCost },
+      create: { id, branchId: branch.id, name, unit, reorderPoint, averageCost: unitCost, sku: `BBH-ING-${id.replace("ingredient_", "").toUpperCase()}` },
     });
     ingredients.set(name, { id: ingredient.id, name, unit, reorderPoint, unitCost, stock });
     await prisma.stockItem.upsert({
@@ -246,27 +246,151 @@ async function main() {
 
   const supplier = await prisma.supplier.upsert({
     where: { id: "supplier_pacifico_mock" },
-    update: { branchId: branch.id, name: "Proveedor del Pacífico Mock" },
-    create: { id: "supplier_pacifico_mock", branchId: branch.id, name: "Proveedor del Pacífico Mock", phone: "+525500000099" },
+    update: { branchId: branch.id, name: "Proveedor del Pacífico Mock", category: "Pescados y mariscos", notes: "Proveedor base Phase 4A." },
+    create: { id: "supplier_pacifico_mock", branchId: branch.id, name: "Proveedor del Pacífico Mock", phone: "+525500000099", category: "Pescados y mariscos", notes: "Proveedor base Phase 4A." },
   });
   const purchaseOrder = await prisma.purchaseOrder.upsert({
     where: { id: "po_seed_phase_2" },
-    update: { supplierId: supplier.id, status: "RECEIVED", total: 1840 },
-    create: { id: "po_seed_phase_2", supplierId: supplier.id, status: "RECEIVED", total: 1840 },
+    update: { supplierId: supplier.id, status: "RECEIVED", estimatedTotal: 1840, actualTotal: 1840, total: 1840, notes: "OC completa seed base." },
+    create: { id: "po_seed_phase_2", supplierId: supplier.id, status: "RECEIVED", estimatedTotal: 1840, actualTotal: 1840, total: 1840, notes: "OC completa seed base." },
   });
+  const basePurchaseItems: Array<{ id: string; ingredient: { id: string; name: string; unit: string; reorderPoint: number; unitCost: number; stock: number } }> = [];
   for (const name of ["salmón", "atún", "matcha", "aguacate"] as const) {
     const ingredient = ingredients.get(name)!;
-    await prisma.purchaseOrderItem.upsert({
+    const item = await prisma.purchaseOrderItem.upsert({
       where: { id: `poi_seed_${ingredient.id}` },
       update: { quantity: ingredient.stock, unitCost: ingredient.unitCost },
       create: { id: `poi_seed_${ingredient.id}`, purchaseOrderId: purchaseOrder.id, ingredientId: ingredient.id, quantity: ingredient.stock, unitCost: ingredient.unitCost },
     });
+    basePurchaseItems.push({ id: item.id, ingredient });
   }
-  await prisma.goodsReceipt.upsert({
+  const baseReceipt = await prisma.goodsReceipt.upsert({
     where: { id: "receipt_seed_phase_2" },
     update: { notes: "Recepción simple mock de ingredientes clave." },
     create: { id: "receipt_seed_phase_2", purchaseOrderId: purchaseOrder.id, notes: "Recepción simple mock de ingredientes clave." },
   });
+  for (const item of basePurchaseItems) {
+    await prisma.goodsReceiptItem.upsert({
+      where: { id: `gri_seed_${item.id}` },
+      update: { quantityReceived: item.ingredient.stock, unitCost: item.ingredient.unitCost },
+      create: {
+        id: `gri_seed_${item.id}`,
+        goodsReceiptId: baseReceipt.id,
+        purchaseOrderItemId: item.id,
+        quantityReceived: item.ingredient.stock,
+        unitCost: item.ingredient.unitCost,
+      },
+    });
+    await prisma.ingredientCostHistory.upsert({
+      where: { id: `cost_history_seed_${item.ingredient.id}` },
+      update: { previousCost: item.ingredient.unitCost * 0.92, newCost: item.ingredient.unitCost, quantity: item.ingredient.stock, unitCost: item.ingredient.unitCost },
+      create: {
+        id: `cost_history_seed_${item.ingredient.id}`,
+        ingredientId: item.ingredient.id,
+        supplierId: supplier.id,
+        purchaseOrderId: purchaseOrder.id,
+        previousCost: item.ingredient.unitCost * 0.92,
+        newCost: item.ingredient.unitCost,
+        quantity: item.ingredient.stock,
+        unitCost: item.ingredient.unitCost,
+      },
+    });
+  }
+
+  const supplierSeeds = [
+    ["supplier_arroz_mock", "Arroces del Valle Mock", "Mina Torres", "+525500000101", "compras@arroces.mock", "Granos"],
+    ["supplier_verde_mock", "Huerto Verde Mock", "Pau Ríos", "+525500000102", "ventas@huertoverde.mock", "Vegetales"],
+    ["supplier_bebidas_mock", "Bebidas Tropicales Mock", "Nico Sol", "+525500000103", "hola@bebidastropicales.mock", "Bebidas"],
+    ["supplier_salsas_mock", "Salsas Casa Bali Mock", "Rafa Limón", "+525500000104", "salsas@casabali.mock", "Preparaciones"],
+    ["supplier_matcha_mock", "Matcha Norte Mock", "Ken Sato", "+525500000105", "matcha@norte.mock", "Tés"],
+    ["supplier_empaque_mock", "Empaque Eco Mock", "Lia Soto", "+525500000106", "eco@empaque.mock", "Empaque"],
+    ["supplier_lacteos_mock", "Cremas y Mayos Mock", "Fer Luna", "+525500000107", "ventas@cremas.mock", "Salsas"],
+    ["supplier_fruta_mock", "Fruta del Mercado Mock", "Ana Mercado", "+525500000108", "fruta@mercado.mock", "Frutas"],
+    ["supplier_import_mock", "Importadora Nikkei Mock", "Mika Tanaka", "+525500000109", "nikkei@import.mock", "Importados"],
+  ] as const;
+  const extraSuppliers = new Map<string, string>();
+  for (const [id, name, contact, phone, email, category] of supplierSeeds) {
+    const created = await prisma.supplier.upsert({
+      where: { id },
+      update: { branchId: branch.id, name, contact, phone, email, category, notes: `Proveedor histórico ${category}.`, isActive: true },
+      create: { id, branchId: branch.id, name, contact, phone, email, category, notes: `Proveedor histórico ${category}.`, isActive: true },
+    });
+    extraSuppliers.set(id, created.id);
+  }
+
+  const historicalOrders = [
+    { id: "po_hist_arroz_complete", supplierId: "supplier_arroz_mock", status: "RECEIVED", ingredient: "arroz sushi", qty: 10, unitCost: 44, received: 10, previous: 40, daysAgo: 22 },
+    { id: "po_hist_salmon_partial", supplierId: "supplier_pacifico_mock", status: "PARTIAL", ingredient: "salmón", qty: 5, unitCost: 370, received: 2.5, previous: 320, daysAgo: 12 },
+    { id: "po_hist_matcha_complete", supplierId: "supplier_matcha_mock", status: "RECEIVED", ingredient: "matcha", qty: 500, unitCost: 0.49, received: 500, previous: 0.42, daysAgo: 8 },
+    { id: "po_hist_aguacate_sent", supplierId: "supplier_fruta_mock", status: "SENT", ingredient: "aguacate", qty: 6, unitCost: 99, received: 0, previous: 86, daysAgo: 2 },
+    { id: "po_hist_coco_draft", supplierId: "supplier_bebidas_mock", status: "DRAFT", ingredient: "agua de coco", qty: 20, unitCost: 31, received: 0, previous: 29, daysAgo: 1 },
+  ] as const;
+  for (const orderSeed of historicalOrders) {
+    const ingredient = ingredients.get(orderSeed.ingredient)!;
+    const expectedAt = new Date(Date.now() - orderSeed.daysAgo * 86_400_000);
+    const estimatedTotal = orderSeed.qty * orderSeed.unitCost;
+    const actualTotal = orderSeed.received * orderSeed.unitCost;
+    const po = await prisma.purchaseOrder.upsert({
+      where: { id: orderSeed.id },
+      update: {
+        supplierId: extraSuppliers.get(orderSeed.supplierId) ?? orderSeed.supplierId,
+        status: orderSeed.status,
+        expectedAt,
+        estimatedTotal,
+        actualTotal,
+        total: actualTotal || estimatedTotal,
+        notes: `OC histórica ${orderSeed.status}.`,
+      },
+      create: {
+        id: orderSeed.id,
+        supplierId: extraSuppliers.get(orderSeed.supplierId) ?? orderSeed.supplierId,
+        status: orderSeed.status,
+        expectedAt,
+        estimatedTotal,
+        actualTotal,
+        total: actualTotal || estimatedTotal,
+        notes: `OC histórica ${orderSeed.status}.`,
+      },
+    });
+    const poi = await prisma.purchaseOrderItem.upsert({
+      where: { id: `poi_${orderSeed.id}` },
+      update: { ingredientId: ingredient.id, quantity: orderSeed.qty, unitCost: orderSeed.unitCost },
+      create: { id: `poi_${orderSeed.id}`, purchaseOrderId: po.id, ingredientId: ingredient.id, quantity: orderSeed.qty, unitCost: orderSeed.unitCost },
+    });
+    if (orderSeed.received > 0) {
+      const receipt = await prisma.goodsReceipt.upsert({
+        where: { id: `receipt_${orderSeed.id}` },
+        update: { notes: `Recepción ${orderSeed.status.toLowerCase()} histórica.` },
+        create: { id: `receipt_${orderSeed.id}`, purchaseOrderId: po.id, notes: `Recepción ${orderSeed.status.toLowerCase()} histórica.` },
+      });
+      await prisma.goodsReceiptItem.upsert({
+        where: { id: `gri_${orderSeed.id}` },
+        update: { quantityReceived: orderSeed.received, quantityMissing: orderSeed.qty - orderSeed.received, unitCost: orderSeed.unitCost },
+        create: {
+          id: `gri_${orderSeed.id}`,
+          goodsReceiptId: receipt.id,
+          purchaseOrderItemId: poi.id,
+          quantityReceived: orderSeed.received,
+          quantityMissing: orderSeed.qty - orderSeed.received,
+          unitCost: orderSeed.unitCost,
+        },
+      });
+      await prisma.ingredientCostHistory.upsert({
+        where: { id: `cost_history_${orderSeed.id}` },
+        update: { previousCost: orderSeed.previous, newCost: orderSeed.unitCost, quantity: orderSeed.received, unitCost: orderSeed.unitCost },
+        create: {
+          id: `cost_history_${orderSeed.id}`,
+          ingredientId: ingredient.id,
+          supplierId: po.supplierId,
+          purchaseOrderId: po.id,
+          previousCost: orderSeed.previous,
+          newCost: orderSeed.unitCost,
+          quantity: orderSeed.received,
+          unitCost: orderSeed.unitCost,
+        },
+      });
+    }
+  }
 
   const productionBatch = await prisma.productionBatch.upsert({
     where: { id: "production_batch_ponzu_seed" },
@@ -828,7 +952,7 @@ async function main() {
     },
   });
 
-  console.log("Seed Phase 3 OK: inventario, CRM, loyalty, reviews, club PWA y flujo operativo persistidos.");
+  console.log("Seed Phase 4A OK: proveedores, compras, costos, inventario financiero y reportes persistidos.");
 }
 
 main()

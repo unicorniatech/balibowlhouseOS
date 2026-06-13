@@ -147,7 +147,7 @@ model Tenant {
   slug      String   @unique
   locale    String   @default("es-MX")
   createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  updatedAt DateTime @default(now()) @updatedAt
 
   branches Branch[]
   roles    Role[]
@@ -164,7 +164,7 @@ model Branch {
   currency  String   @default("MXN")
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  updatedAt DateTime @default(now()) @updatedAt
 
   tenant             Tenant             @relation(fields: [tenantId], references: [id])
   users              User[]
@@ -357,6 +357,7 @@ model Ingredient {
   unit          String
   sku           String?
   reorderPoint  Decimal  @default(0) @db.Decimal(12, 3)
+  averageCost   Decimal  @default(0) @db.Decimal(10, 2)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -365,6 +366,7 @@ model Ingredient {
   recipeIngredients   RecipeIngredient[]
   inventoryMovements  InventoryMovement[]
   purchaseOrderItems  PurchaseOrderItem[]
+  costHistory         IngredientCostHistory[]
   productionInputs    ProductionBatchInput[]
   productionOutputs   ProductionBatchOutput[]
   wasteLogs           WasteLog[]
@@ -802,24 +804,37 @@ model Supplier {
   contact   String?
   phone     String?
   email     String?
+  category  String?
+  notes     String?
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
   branch         Branch          @relation(fields: [branchId], references: [id])
   purchaseOrders PurchaseOrder[]
+  costHistory    IngredientCostHistory[]
+
+  @@index([branchId, isActive])
 }
 
 model PurchaseOrder {
-  id          String   @id @default(uuid())
-  supplierId  String
-  status      String   @default("DRAFT")
-  expectedAt  DateTime?
-  total       Decimal  @default(0) @db.Decimal(10, 2)
-  createdAt   DateTime @default(now())
+  id             String   @id @default(uuid())
+  supplierId     String
+  status         String   @default("DRAFT")
+  expectedAt     DateTime?
+  estimatedTotal Decimal  @default(0) @db.Decimal(10, 2)
+  actualTotal    Decimal  @default(0) @db.Decimal(10, 2)
+  total          Decimal  @default(0) @db.Decimal(10, 2)
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
 
-  supplier Supplier            @relation(fields: [supplierId], references: [id])
-  items    PurchaseOrderItem[]
-  receipts GoodsReceipt[]
+  supplier    Supplier                @relation(fields: [supplierId], references: [id])
+  items       PurchaseOrderItem[]
+  receipts    GoodsReceipt[]
+  costHistory IngredientCostHistory[]
+
+  @@index([supplierId, status])
 }
 
 model PurchaseOrderItem {
@@ -831,6 +846,9 @@ model PurchaseOrderItem {
 
   purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
   ingredient    Ingredient    @relation(fields: [ingredientId], references: [id])
+  receiptItems  GoodsReceiptItem[]
+
+  @@index([purchaseOrderId])
 }
 
 model GoodsReceipt {
@@ -840,6 +858,43 @@ model GoodsReceipt {
   notes           String?
 
   purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  items         GoodsReceiptItem[]
+}
+
+model GoodsReceiptItem {
+  id                  String  @id @default(uuid())
+  goodsReceiptId      String
+  purchaseOrderItemId String
+  quantityReceived    Decimal @db.Decimal(12, 3)
+  quantityMissing     Decimal @default(0) @db.Decimal(12, 3)
+  unitCost            Decimal @db.Decimal(10, 2)
+  notes               String?
+
+  goodsReceipt      GoodsReceipt      @relation(fields: [goodsReceiptId], references: [id])
+  purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id])
+
+  @@index([goodsReceiptId])
+  @@index([purchaseOrderItemId])
+}
+
+model IngredientCostHistory {
+  id              String   @id @default(uuid())
+  ingredientId    String
+  supplierId      String?
+  purchaseOrderId String?
+  previousCost    Decimal  @db.Decimal(10, 2)
+  newCost         Decimal  @db.Decimal(10, 2)
+  quantity        Decimal  @db.Decimal(12, 3)
+  unitCost        Decimal  @db.Decimal(10, 2)
+  createdAt       DateTime @default(now())
+
+  ingredient    Ingredient     @relation(fields: [ingredientId], references: [id])
+  supplier      Supplier?      @relation(fields: [supplierId], references: [id])
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+
+  @@index([ingredientId, createdAt])
+  @@index([supplierId])
+  @@index([purchaseOrderId])
 }
 
 model Customer {
