@@ -1,5 +1,6 @@
 import { Mail, Phone, Truck } from "lucide-react";
 import { SupplierCreateForm } from "@/components/domain/financial-actions";
+import { PermissionGate } from "@/components/shell/session-shell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { loadFinancialSnapshot } from "@/server/actions/financial-ops";
@@ -41,7 +42,11 @@ export default async function SuppliersPage() {
         <section className="grid gap-4 lg:grid-cols-[0.8fr_1.2fr]">
           <Card>
             <CardHeader><CardTitle>Crear proveedor</CardTitle></CardHeader>
-            <CardContent><SupplierCreateForm /></CardContent>
+            <CardContent>
+              <PermissionGate permission="suppliers.manage">
+                <SupplierCreateForm />
+              </PermissionGate>
+            </CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle className="flex items-center gap-2"><Truck className="size-4" /> Directorio</CardTitle></CardHeader>

@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowDownUp, Boxes, PackageCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { InventoryOperations } from "@/components/domain/inventory-operations";
+import { PermissionGate } from "@/components/shell/session-shell";
 import { loadInventorySnapshot, type InventoryHealth } from "@/server/actions/inventory-service";
 
 export const dynamic = "force-dynamic";
@@ -85,7 +86,9 @@ export default async function InventoryPage() {
           </Card>
         </section>
 
-        <InventoryOperations ingredients={snapshot.ingredients} movements={snapshot.movements} />
+        <PermissionGate permission="inventory.manage">
+          <InventoryOperations ingredients={snapshot.ingredients} movements={snapshot.movements} />
+        </PermissionGate>
 
         <section className="grid gap-4 xl:grid-cols-[1fr_420px]">
           <Card>

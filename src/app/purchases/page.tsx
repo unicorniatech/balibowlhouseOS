@@ -1,5 +1,6 @@
 import { ClipboardList, PackageCheck } from "lucide-react";
 import { PurchaseOrderCreateForm, PurchaseReceivingPanel } from "@/components/domain/financial-actions";
+import { PermissionGate } from "@/components/shell/session-shell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { loadFinancialSnapshot } from "@/server/actions/financial-ops";
@@ -42,13 +43,17 @@ export default async function PurchasesPage() {
           <Card>
             <CardHeader><CardTitle>Crear orden de compra</CardTitle></CardHeader>
             <CardContent>
-              <PurchaseOrderCreateForm suppliers={snapshot.suppliers} ingredients={snapshot.ingredients} />
+              <PermissionGate permission="purchases.manage">
+                <PurchaseOrderCreateForm suppliers={snapshot.suppliers} ingredients={snapshot.ingredients} />
+              </PermissionGate>
             </CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle className="flex items-center gap-2"><PackageCheck className="size-4" /> Recepción</CardTitle></CardHeader>
             <CardContent>
-              <PurchaseReceivingPanel orders={snapshot.purchaseOrders} />
+              <PermissionGate permission="purchases.manage">
+                <PurchaseReceivingPanel orders={snapshot.purchaseOrders} />
+              </PermissionGate>
             </CardContent>
           </Card>
         </section>

@@ -13,9 +13,14 @@ const prisma = new PrismaClient({
 
 const tenantId = "tenant_balibowlhouse";
 const branchId = "branch_balibowlhouse_centro";
+const ownerId = "user_owner_mock";
+const adminId = "user_admin_mock";
+const managerId = "user_manager_mock";
 const cashierId = "user_cashier_mock";
 const kitchenUserId = "user_kitchen_mock";
 const beverageUserId = "user_beverage_mock";
+const inventoryUserId = "user_inventory_mock";
+const financeUserId = "user_finance_mock";
 const kitchenStationId = "station_kitchen_cold";
 const beverageStationId = "station_beverage_01";
 const printerId = "printer_cashier_mock";
@@ -49,7 +54,7 @@ async function main() {
   });
 
   const roles = await Promise.all(
-    (["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN", "BEVERAGE_STATION"] as const).map((name) =>
+    (["OWNER", "ADMIN", "MANAGER", "CASHIER", "KITCHEN", "BEVERAGE_STATION", "INVENTORY", "FINANCE"] as const).map((name) =>
       prisma.role.upsert({
         where: { tenantId_name: { tenantId: tenant.id, name } },
         update: {},
@@ -57,34 +62,69 @@ async function main() {
       }),
     ),
   );
+  const roleByName = Object.fromEntries(roles.map((role) => [role.name, role]));
 
   const users = await Promise.all([
     prisma.user.upsert({
+      where: { id: ownerId },
+      update: { tenantId: tenant.id, branchId: branch.id, name: "Oli Owner", email: "owner@balibowlhouse.mock" },
+      create: { id: ownerId, tenantId: tenant.id, branchId: branch.id, name: "Oli Owner", email: "owner@balibowlhouse.mock" },
+    }),
+    prisma.user.upsert({
+      where: { id: adminId },
+      update: { tenantId: tenant.id, branchId: branch.id, name: "Ana Admin", email: "admin@balibowlhouse.mock" },
+      create: { id: adminId, tenantId: tenant.id, branchId: branch.id, name: "Ana Admin", email: "admin@balibowlhouse.mock" },
+    }),
+    prisma.user.upsert({
+      where: { id: managerId },
+      update: { tenantId: tenant.id, branchId: branch.id, name: "Mau Manager", email: "manager@balibowlhouse.mock" },
+      create: { id: managerId, tenantId: tenant.id, branchId: branch.id, name: "Mau Manager", email: "manager@balibowlhouse.mock" },
+    }),
+    prisma.user.upsert({
       where: { id: cashierId },
-      update: { tenantId: tenant.id, branchId: branch.id },
+      update: { tenantId: tenant.id, branchId: branch.id, name: "Sofi Caja", email: "caja@balibowlhouse.mock" },
       create: { id: cashierId, tenantId: tenant.id, branchId: branch.id, name: "Sofi Caja", email: "caja@balibowlhouse.mock" },
     }),
     prisma.user.upsert({
       where: { id: kitchenUserId },
-      update: { tenantId: tenant.id, branchId: branch.id },
+      update: { tenantId: tenant.id, branchId: branch.id, name: "Leo Cocina", email: "cocina@balibowlhouse.mock" },
       create: { id: kitchenUserId, tenantId: tenant.id, branchId: branch.id, name: "Leo Cocina", email: "cocina@balibowlhouse.mock" },
     }),
     prisma.user.upsert({
       where: { id: beverageUserId },
-      update: { tenantId: tenant.id, branchId: branch.id },
+      update: { tenantId: tenant.id, branchId: branch.id, name: "Nico Barra", email: "barra@balibowlhouse.mock" },
       create: { id: beverageUserId, tenantId: tenant.id, branchId: branch.id, name: "Nico Barra", email: "barra@balibowlhouse.mock" },
+    }),
+    prisma.user.upsert({
+      where: { id: inventoryUserId },
+      update: { tenantId: tenant.id, branchId: branch.id, name: "Iris Inventario", email: "inventario@balibowlhouse.mock" },
+      create: { id: inventoryUserId, tenantId: tenant.id, branchId: branch.id, name: "Iris Inventario", email: "inventario@balibowlhouse.mock" },
+    }),
+    prisma.user.upsert({
+      where: { id: financeUserId },
+      update: { tenantId: tenant.id, branchId: branch.id, name: "Fede Finanzas", email: "finanzas@balibowlhouse.mock" },
+      create: { id: financeUserId, tenantId: tenant.id, branchId: branch.id, name: "Fede Finanzas", email: "finanzas@balibowlhouse.mock" },
     }),
   ]);
 
-  await Promise.all(
-    users.map((user, index) =>
-      prisma.userRole.upsert({
-        where: { userId_roleId: { userId: user.id, roleId: roles[index + 3]?.id ?? roles[0].id } },
-        update: {},
-        create: { userId: user.id, roleId: roles[index + 3]?.id ?? roles[0].id },
-      }),
-    ),
-  );
+  const userRolePairs = [
+    [users[0].id, roleByName.OWNER.id],
+    [users[1].id, roleByName.ADMIN.id],
+    [users[2].id, roleByName.MANAGER.id],
+    [users[3].id, roleByName.CASHIER.id],
+    [users[4].id, roleByName.KITCHEN.id],
+    [users[5].id, roleByName.BEVERAGE_STATION.id],
+    [users[6].id, roleByName.INVENTORY.id],
+    [users[7].id, roleByName.FINANCE.id],
+  ];
+
+  await Promise.all(userRolePairs.map(([userId, roleId]) =>
+    prisma.userRole.upsert({
+      where: { userId_roleId: { userId, roleId } },
+      update: {},
+      create: { userId, roleId },
+    }),
+  ));
 
   const [bowlsCategory, drinksCategory, extrasCategory] = await Promise.all([
     prisma.category.upsert({
@@ -704,13 +744,23 @@ async function main() {
 
   await prisma.cashShift.upsert({
     where: { id: cashShiftId },
-    update: { branchId: branch.id, openedById: cashierId, openingAmount: 1500 },
+    update: {
+      branchId: branch.id,
+      openedById: cashierId,
+      closedById: null,
+      openingAmount: 1500,
+      expectedAmount: null,
+      countedAmount: null,
+      varianceAmount: null,
+      closedAt: null,
+      notes: "Apertura persistida para validar Phase 4B.",
+    },
     create: {
       id: cashShiftId,
       branchId: branch.id,
       openedById: cashierId,
       openingAmount: 1500,
-      notes: "Apertura persistida para validar Phase 1C.",
+      notes: "Apertura persistida para validar Phase 4B.",
     },
   });
 
@@ -799,6 +849,96 @@ async function main() {
       verifiedAt: new Date(),
     },
   });
+
+  const [cashPayment, pendingSpeiPayment] = await Promise.all([
+    prisma.payment.upsert({
+      where: { id: `${order.id}_payment_cash_mock` },
+      update: { status: "VERIFIED", amount: 340 },
+      create: {
+        id: `${order.id}_payment_cash_mock`,
+        orderId: order.id,
+        method: "CASH",
+        status: "VERIFIED",
+        amount: 340,
+        reference: "EFECTIVO-SEED-4B",
+      },
+    }),
+    prisma.payment.upsert({
+      where: { id: `${order.id}_payment_spei_pending_mock` },
+      update: { status: "MANUAL_REVIEW", amount: 420, reference: "SPEI-PEND-4B" },
+      create: {
+        id: `${order.id}_payment_spei_pending_mock`,
+        orderId: order.id,
+        method: "SPEI_TRANSFER",
+        status: "MANUAL_REVIEW",
+        amount: 420,
+        reference: "SPEI-PEND-4B",
+      },
+    }),
+    prisma.payment.upsert({
+      where: { id: `${order.id}_payment_mp_mock` },
+      update: { status: "VERIFIED", amount: 460, reference: "MP-MOCK-4B" },
+      create: {
+        id: `${order.id}_payment_mp_mock`,
+        orderId: order.id,
+        method: "MERCADO_PAGO",
+        status: "VERIFIED",
+        amount: 460,
+        reference: "MP-MOCK-4B",
+      },
+    }),
+  ]).then(([cash, spei]) => [cash, spei] as const);
+
+  await prisma.paymentVerification.upsert({
+    where: { paymentId: pendingSpeiPayment.id },
+    update: { status: "MANUAL_REVIEW", verifiedAt: null, verifierId: cashierId, notes: "Pendiente de conciliación Phase 4B." },
+    create: {
+      paymentId: pendingSpeiPayment.id,
+      verifierId: cashierId,
+      status: "MANUAL_REVIEW",
+      notes: "Pendiente de conciliación Phase 4B.",
+    },
+  });
+
+  await Promise.all([
+    prisma.cashMovement.upsert({
+      where: { id: `${cashShiftId}_sale_cash_seed_4b` },
+      update: { amount: 340, paymentId: cashPayment.id },
+      create: {
+        id: `${cashShiftId}_sale_cash_seed_4b`,
+        cashShiftId,
+        userId: cashierId,
+        paymentId: cashPayment.id,
+        type: "SALE_CASH",
+        amount: 340,
+        notes: "Venta efectivo seed Phase 4B.",
+      },
+    }),
+    prisma.cashMovement.upsert({
+      where: { id: `${cashShiftId}_cash_out_seed_4b` },
+      update: { amount: 120 },
+      create: {
+        id: `${cashShiftId}_cash_out_seed_4b`,
+        cashShiftId,
+        userId: cashierId,
+        type: "CASH_OUT",
+        amount: 120,
+        notes: "Retiro mock para caja chica.",
+      },
+    }),
+    prisma.cashMovement.upsert({
+      where: { id: `${cashShiftId}_cash_in_seed_4b` },
+      update: { amount: 80 },
+      create: {
+        id: `${cashShiftId}_cash_in_seed_4b`,
+        cashShiftId,
+        userId: managerId,
+        type: "CASH_IN",
+        amount: 80,
+        notes: "Ingreso manual mock.",
+      },
+    }),
+  ]);
 
   const customerLoyalty = await prisma.loyaltyAccount.findUniqueOrThrow({ where: { customerId: customer.id } });
   const marianaLoyalty = await prisma.loyaltyAccount.findUniqueOrThrow({ where: { customerId: mariana.id } });
@@ -928,18 +1068,71 @@ async function main() {
     },
   });
 
-  await prisma.auditLog.create({
-    data: {
-      tenantId: tenant.id,
-      branchId: branch.id,
-      userId: cashierId,
-      action: "PHASE_1C_DEV_SEED",
-      entityName: "Order",
-      entityId: order.id,
-      after: { orderId: order.id, total: 268, tickets: 2 },
-      metadata: { source: "prisma-seed", phase: "1C" },
-    },
-  });
+  await Promise.all([
+    prisma.auditLog.upsert({
+      where: { id: "audit_seed_phase_1c_order" },
+      update: {
+        tenantId: tenant.id,
+        branchId: branch.id,
+        userId: cashierId,
+        after: { orderId: order.id, total: 268, tickets: 2 },
+        metadata: { source: "prisma-seed", phase: "1C", module: "POS" },
+      },
+      create: {
+        id: "audit_seed_phase_1c_order",
+        tenantId: tenant.id,
+        branchId: branch.id,
+        userId: cashierId,
+        action: "PHASE_1C_DEV_SEED",
+        entityName: "Order",
+        entityId: order.id,
+        after: { orderId: order.id, total: 268, tickets: 2 },
+        metadata: { source: "prisma-seed", phase: "1C", module: "POS" },
+      },
+    }),
+    prisma.auditLog.upsert({
+      where: { id: "audit_seed_phase_4b_pending_spei" },
+      update: {
+        tenantId: tenant.id,
+        branchId: branch.id,
+        userId: financeUserId,
+        after: { paymentId: pendingSpeiPayment.id, status: "MANUAL_REVIEW", amount: 420 },
+        metadata: { source: "prisma-seed", phase: "4B", module: "FINANCE" },
+      },
+      create: {
+        id: "audit_seed_phase_4b_pending_spei",
+        tenantId: tenant.id,
+        branchId: branch.id,
+        userId: financeUserId,
+        action: "SPEI_MANUAL_REVIEW_CREATED",
+        entityName: "PaymentVerification",
+        entityId: pendingSpeiPayment.id,
+        after: { paymentId: pendingSpeiPayment.id, status: "MANUAL_REVIEW", amount: 420 },
+        metadata: { source: "prisma-seed", phase: "4B", module: "FINANCE" },
+      },
+    }),
+    prisma.auditLog.upsert({
+      where: { id: "audit_seed_phase_4b_cash_shift" },
+      update: {
+        tenantId: tenant.id,
+        branchId: branch.id,
+        userId: managerId,
+        after: { cashShiftId, cashIn: 80, cashOut: 120 },
+        metadata: { source: "prisma-seed", phase: "4B", module: "CASH_SHIFT" },
+      },
+      create: {
+        id: "audit_seed_phase_4b_cash_shift",
+        tenantId: tenant.id,
+        branchId: branch.id,
+        userId: managerId,
+        action: "CASH_MOVEMENTS_SEEDED",
+        entityName: "CashShift",
+        entityId: cashShiftId,
+        after: { cashShiftId, cashIn: 80, cashOut: 120 },
+        metadata: { source: "prisma-seed", phase: "4B", module: "CASH_SHIFT" },
+      },
+    }),
+  ]);
 
   await prisma.eventLog.create({
     data: {
@@ -952,7 +1145,7 @@ async function main() {
     },
   });
 
-  console.log("Seed Phase 4A OK: proveedores, compras, costos, inventario financiero y reportes persistidos.");
+  console.log("Seed Phase 4B OK: roles, caja, SPEI, auditoría, proveedores, compras, costos e inventario persistidos.");
 }
 
 main()
