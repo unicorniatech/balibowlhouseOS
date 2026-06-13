@@ -15,6 +15,7 @@ export const demoUsers: Array<{ id: string; name: string; email: string; role: A
 
 export type PermissionKey =
   | "pos.access"
+  | "tables.access"
   | "kds.access"
   | "beverages.access"
   | "inventory.access"
@@ -37,6 +38,7 @@ export type PermissionKey =
 
 const allPermissions: PermissionKey[] = [
   "pos.access",
+  "tables.access",
   "kds.access",
   "beverages.access",
   "inventory.access",
@@ -61,8 +63,8 @@ const allPermissions: PermissionKey[] = [
 export const rolePermissions: Record<AppRole, PermissionKey[]> = {
   OWNER: allPermissions,
   ADMIN: allPermissions.filter((permission) => permission !== "settings.access"),
-  MANAGER: ["pos.access", "kds.access", "beverages.access", "inventory.access", "purchases.access", "suppliers.access", "crm.access", "loyalty.access", "reviews.access", "reports.access", "cashShift.close", "exports.access"],
-  CASHIER: ["pos.access", "cashShift.close", "reports.access"],
+  MANAGER: ["pos.access", "tables.access", "kds.access", "beverages.access", "inventory.access", "purchases.access", "suppliers.access", "crm.access", "loyalty.access", "reviews.access", "reports.access", "cashShift.close", "exports.access"],
+  CASHIER: ["pos.access", "tables.access", "cashShift.close", "reports.access"],
   KITCHEN: ["kds.access"],
   BEVERAGE_STATION: ["beverages.access"],
   INVENTORY: ["inventory.access", "inventory.manage", "purchases.access", "suppliers.access", "costs.access", "reports.access", "exports.access"],
@@ -77,6 +79,7 @@ export const protectedRoutes: Array<{ prefix: string; permission: PermissionKey 
   { prefix: "/finance/reconciliation", permission: "finance.reconcile" },
   { prefix: "/finance", permission: "finance.access" },
   { prefix: "/cost-history", permission: "costs.access" },
+  { prefix: "/tables", permission: "tables.access" },
   { prefix: "/suppliers", permission: "suppliers.access" },
   { prefix: "/purchases", permission: "purchases.access" },
   { prefix: "/inventory", permission: "inventory.access" },

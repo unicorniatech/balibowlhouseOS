@@ -37,7 +37,7 @@ export type CashShiftState = {
 
 export type PosPayment = {
   method: "CASH" | "SPEI_TRANSFER";
-  status: "VERIFIED" | "MANUAL_REVIEW";
+  status: "PENDING" | "VERIFIED" | "MANUAL_REVIEW";
   reference?: string;
 };
 
@@ -58,6 +58,7 @@ export type PosOrder = {
   loyaltyPoints: number;
   payment: PosPayment;
   status: OperationalStatus;
+  source?: "POS" | "QR_ORDER" | "QR" | "WHATSAPP" | "UBER_EATS" | "RAPPI" | "DIDI_FOOD";
   createdAt: string;
 };
 
@@ -250,6 +251,7 @@ export const usePosStore = create<PosState>()(
               reference: method === "SPEI_TRANSFER" ? `SPEI-${orderId.slice(-6).toUpperCase()}` : undefined,
             },
             status: "PENDING",
+            source: "POS",
             createdAt: nowIso(),
           };
           const stationTickets = createStationTickets(orderId, state.cart);
@@ -356,6 +358,7 @@ export const usePosStore = create<PosState>()(
             reference: `SPEI-${orderId.slice(-6).toUpperCase()}`,
           },
             status: "PENDING",
+            source: "POS",
             createdAt: nowIso(),
           };
         const stationTickets = createStationTickets(orderId, items);
@@ -388,14 +391,11 @@ export const usePosStore = create<PosState>()(
         });
       },
       hydratePersistedSnapshot: (snapshot) =>
-        set((state) => {
-          if (state.orders.length > 0 || snapshot.orders.length === 0) {
+        set(() => {
+          if (snapshot.orders.length === 0) {
             return {
               persistenceMode: "prisma",
-              lastPersistenceMessage:
-                snapshot.orders.length > 0
-                  ? "DB conectada; datos persistidos disponibles."
-                  : "DB conectada; no hay pedidos persistidos todavía.",
+              lastPersistenceMessage: "DB conectada; no hay pedidos persistidos todavía.",
             };
           }
           return {

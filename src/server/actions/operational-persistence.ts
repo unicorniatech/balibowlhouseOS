@@ -413,13 +413,14 @@ export async function loadOperationalSnapshot(): Promise<PersistedOperationalSna
     await ensureFoundation();
     const [orders, cashShift, printJobs] = await Promise.all([
       prisma.order.findMany({
-        where: { branchId },
+        where: { branchId, status: { not: "CANCELLED" } },
         orderBy: { createdAt: "desc" },
         take: 25,
         include: {
           items: true,
           payments: true,
           customer: true,
+          table: true,
           kitchenTickets: { include: { items: { include: { orderItem: true } } } },
         },
       }),
@@ -440,7 +441,7 @@ export async function loadOperationalSnapshot(): Promise<PersistedOperationalSna
         : null,
       orders: orders.map((order) => ({
         id: order.id,
-        tableId: order.notes?.replace("Mesa local: ", "") || "t1",
+          tableId: order.table?.code ?? order.notes?.replace("Mesa local: ", "") ?? "t1",
         customerId: order.customerId ?? undefined,
         customerName: order.customer?.name,
         customerPhone: order.customer?.phone ?? undefined,
@@ -449,10 +450,11 @@ export async function loadOperationalSnapshot(): Promise<PersistedOperationalSna
         loyaltyPoints: Math.floor(Number(order.total) / 10),
         payment: {
           method: order.payments[0]?.method === "SPEI_TRANSFER" ? "SPEI_TRANSFER" : "CASH",
-          status: order.payments[0]?.status === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : "VERIFIED",
+          status: order.payments[0]?.status === "PENDING" ? "PENDING" : order.payments[0]?.status === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : "VERIFIED",
           reference: order.payments[0]?.reference ?? undefined,
         },
         status: order.status as OperationalStatus,
+        source: order.source,
         createdAt: order.createdAt.toISOString(),
         items: order.items.map((item) => ({
           productId: item.productId,

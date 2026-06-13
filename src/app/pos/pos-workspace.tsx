@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { QrIncomingOrders } from "@/components/domain/qr-incoming-orders";
 import { type PosProduct } from "@/domains/pos/pos-data";
 import {
   loadOperationalSnapshot,
@@ -200,6 +201,8 @@ export function PosWorkspace({ demoMode, initialSnapshot }: PosWorkspaceProps) {
         {lastPersistenceMessage ? (
           <div className="rounded-md border border-border bg-card px-4 py-3 text-xs text-muted-foreground">{lastPersistenceMessage}</div>
         ) : null}
+
+        <QrIncomingOrders orders={orders} />
 
         <section className="grid gap-4 lg:grid-cols-[1.25fr_0.85fr_0.9fr]">
           <div className="space-y-4">

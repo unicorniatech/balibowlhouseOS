@@ -58,7 +58,11 @@ export async function recordAuditLog(input: {
       metadata: { module: input.module, ...(input.metadata ?? {}) },
     },
   });
-  revalidatePath("/audit");
+  try {
+    revalidatePath("/audit");
+  } catch {
+    // Audit writes should not fail the business action when invoked from scripts or nested flows.
+  }
 }
 
 export async function loadAuditSnapshot(): Promise<AuditSnapshot> {

@@ -604,11 +604,22 @@ async function main() {
       ["table_t1", "t1", "Mesa 1"],
       ["table_t2", "t2", "Mesa 2"],
       ["table_t3", "t3", "Mesa 3"],
+      ["table_t4", "t4", "Mesa 4"],
     ].map(([id, code, name]) =>
       prisma.diningTable.upsert({
         where: { id },
         update: { branchId: branch.id, code, name },
         create: { id, branchId: branch.id, code, name, seats: 2 },
+      }),
+    ),
+  );
+
+  await Promise.all(
+    tables.map((table) =>
+      prisma.qrSession.upsert({
+        where: { token: `qr-${table.code}` },
+        update: { tableId: table.id, status: "OPEN" },
+        create: { tableId: table.id, token: `qr-${table.code}`, status: "OPEN" },
       }),
     ),
   );
@@ -1145,7 +1156,7 @@ async function main() {
     },
   });
 
-  console.log("Seed Phase 4B OK: roles, caja, SPEI, auditoría, proveedores, compras, costos e inventario persistidos.");
+  console.log("Seed Phase 5 OK: roles, caja, SPEI, auditoría, mesas QR, proveedores, compras, costos e inventario persistidos.");
 }
 
 main()

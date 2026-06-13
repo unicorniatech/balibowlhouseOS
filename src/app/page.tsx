@@ -25,6 +25,7 @@ import { mockMenu, mockMetrics, mockModules } from "@/lib/mock-data/foundation";
 
 const moduleLinks = [
   { href: "/pos", label: "POS", icon: CreditCard },
+  { href: "/tables", label: "Mesas QR", icon: QrCode },
   { href: "/kds", label: "KDS", icon: ChefHat },
   { href: "/beverages", label: "Barra", icon: ClipboardList },
   { href: "/delivery", label: "Delivery", icon: Truck },

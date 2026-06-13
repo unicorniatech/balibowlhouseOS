@@ -4,9 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { demoUsers, protectedRoutes } from "@/lib/authz/permissions";
 import { useActiveSession, useSessionStore } from "@/store/session-store";
+import { cn } from "@/lib/utils";
 
 export function PermissionGate({ permission, children, fallback }: { permission: Parameters<ReturnType<typeof useActiveSession>["can"]>[0]; children: React.ReactNode; fallback?: React.ReactNode }) {
   const { can } = useActiveSession();
@@ -18,6 +19,9 @@ export function SessionShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, role, can } = useActiveSession();
   const setActiveUserId = useSessionStore((state) => state.setActiveUserId);
+  const publicCustomerRoute = pathname === "/order" || pathname.startsWith("/order/");
+  if (publicCustomerRoute) return <>{children}</>;
+
   const routeGuard = protectedRoutes.find((route) => pathname === route.prefix || pathname.startsWith(`${route.prefix}/`));
   const allowed = !routeGuard || can(routeGuard.permission);
 
@@ -37,8 +41,8 @@ export function SessionShell({ children }: { children: React.ReactNode }) {
                 <option key={item.id} value={item.id}>{item.name} · {item.role}</option>
               ))}
             </select>
-            <Button size="sm" variant="secondary" render={<Link href="/" />}>Inicio</Button>
-            <Button size="sm" variant="secondary" render={<Link href="/audit" />}>Audit</Button>
+            <Link href="/" className={cn(buttonVariants({ size: "sm", variant: "secondary" }))}>Inicio</Link>
+            <Link href="/audit" className={cn(buttonVariants({ size: "sm", variant: "secondary" }))}>Audit</Link>
           </div>
         </div>
       </div>
