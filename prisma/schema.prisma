@@ -508,6 +508,7 @@ model DiningTable {
   branch     Branch      @relation(fields: [branchId], references: [id])
   orders     Order[]
   qrSessions QrSession[]
+  tableSessions TableSession[]
 
   @@unique([branchId, code])
 }
@@ -539,9 +540,29 @@ model Order {
   deliveryOrder      DeliveryOrder?
   printJobs          PrintJob[]
   reviewIntents      CustomerReviewIntent[]
+  tableSession       TableSession?
 
   @@index([branchId, status])
   @@index([customerId])
+}
+
+model TableSession {
+  id          String   @id @default(uuid())
+  tableId     String
+  orderId     String?  @unique
+  status      String   @default("ORDENANDO")
+  customerName String?
+  customerPhone String?
+  notes       String?
+  startedAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  closedAt    DateTime?
+
+  table DiningTable @relation(fields: [tableId], references: [id])
+  order Order?      @relation(fields: [orderId], references: [id])
+
+  @@index([tableId, status])
+  @@index([startedAt])
 }
 
 model OrderItem {

@@ -31,10 +31,11 @@ export function CustomerDisplay({ demoMode, initialSnapshot }: CustomerDisplayPr
     lastPersistenceMessage,
   } = usePosStore();
   const seededDemoRef = useRef(false);
-  const activeOrders = orders.filter((order) => order.status !== "DELIVERED");
-  const preparingOrders = orders.filter((order) => order.status === "PENDING" || order.status === "PREPARING");
-  const readyOrders = orders.filter((order) => order.status === "READY");
-  const deliveredOrders = orders.filter((order) => order.status === "DELIVERED");
+  const visibleOrders = orders.filter((order) => order.source !== "QR_ORDER" || (order.qrStatus !== "PENDIENTE_CAJA" && order.qrStatus !== "RECHAZADO"));
+  const activeOrders = visibleOrders.filter((order) => order.status !== "DELIVERED");
+  const preparingOrders = visibleOrders.filter((order) => order.status === "PENDING" || order.status === "PREPARING");
+  const readyOrders = visibleOrders.filter((order) => order.status === "READY");
+  const deliveredOrders = visibleOrders.filter((order) => order.status === "DELIVERED");
   const displayPersistenceMode = initialSnapshot === null && persistenceMode !== "prisma" ? "error" : persistenceMode;
 
   useEffect(() => {
@@ -134,7 +135,7 @@ export function CustomerDisplay({ demoMode, initialSnapshot }: CustomerDisplayPr
                 <CardTitle className="text-sm text-muted-foreground">{statusLabel[status]}</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-3xl font-semibold">{orders.filter((order) => order.status === status).length}</div>
+                <div className="text-3xl font-semibold">{visibleOrders.filter((order) => order.status === status).length}</div>
               </CardContent>
             </Card>
           ))}

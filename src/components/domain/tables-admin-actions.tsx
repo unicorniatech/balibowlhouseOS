@@ -1,10 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Copy, Printer } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { releaseTableSession } from "@/server/actions/qr-ordering-service";
+import { useActiveSession } from "@/store/session-store";
+import { cn } from "@/lib/utils";
 
-export function TableAdminActions({ url, tableName }: { url: string; tableName: string }) {
+export function TableAdminActions({ url, tableName, sessionId, orderId }: { url: string; tableName: string; sessionId?: string | null; orderId?: string | null }) {
+  const { user, role } = useActiveSession();
   const [message, setMessage] = useState<string | null>(null);
   const absoluteUrl = typeof window === "undefined" ? url : `${window.location.origin}${url}`;
 
@@ -15,6 +20,12 @@ export function TableAdminActions({ url, tableName }: { url: string; tableName: 
 
   function printMock() {
     setMessage(`QR mock de ${tableName} enviado a cola visual.`);
+  }
+
+  async function release() {
+    if (!sessionId) return;
+    const result = await releaseTableSession({ sessionId, userId: user.id, role });
+    setMessage(result.message);
   }
 
   return (
@@ -31,6 +42,18 @@ export function TableAdminActions({ url, tableName }: { url: string; tableName: 
         <Button type="button" size="sm" variant="secondary" onClick={printMock}>
           <Printer className="size-4" />
           Imprimir
+        </Button>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {orderId ? (
+          <Link href={`/tables/ticket/${orderId}`} className={cn(buttonVariants({ size: "sm", variant: "outline" }))}>
+            Ver pedido
+          </Link>
+        ) : (
+          <Button type="button" size="sm" variant="outline" disabled>Ver pedido</Button>
+        )}
+        <Button type="button" size="sm" variant="outline" onClick={release} disabled={!sessionId}>
+          Liberar
         </Button>
       </div>
       {message ? <p className="text-xs text-primary">{message}</p> : null}

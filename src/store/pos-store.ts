@@ -59,6 +59,8 @@ export type PosOrder = {
   payment: PosPayment;
   status: OperationalStatus;
   source?: "POS" | "QR_ORDER" | "QR" | "WHATSAPP" | "UBER_EATS" | "RAPPI" | "DIDI_FOOD";
+  qrStatus?: string;
+  notes?: string;
   createdAt: string;
 };
 

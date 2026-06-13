@@ -390,9 +390,16 @@ export async function persistStationTicketStatus(ticketId: string, status: Opera
     const tickets = await prisma.kitchenTicket.findMany({ where: { orderId: ticket.orderId } });
     const orderStatus = aggregatePersistedStatus(tickets.map((item) => item.status as OperationalStatus));
     await prisma.order.update({ where: { id: ticket.orderId }, data: { status: orderStatus } });
+    if (orderStatus === "READY" || orderStatus === "DELIVERED") {
+      await prisma.tableSession.updateMany({
+        where: { orderId: ticket.orderId },
+        data: { status: orderStatus === "READY" ? "LISTO" : "SERVIDO", closedAt: orderStatus === "DELIVERED" ? new Date() : undefined },
+      });
+    }
     revalidatePath("/kds");
     revalidatePath("/beverages");
     revalidatePath("/customer-display");
+    revalidatePath("/tables");
     return { ok: true, mode: "prisma", message: "Ticket actualizado." };
   } catch (error) {
     return { ok: false, mode: "offline", message: prismaErrorMessage(error) };
@@ -421,6 +428,7 @@ export async function loadOperationalSnapshot(): Promise<PersistedOperationalSna
           payments: true,
           customer: true,
           table: true,
+          tableSession: true,
           kitchenTickets: { include: { items: { include: { orderItem: true } } } },
         },
       }),
@@ -455,6 +463,8 @@ export async function loadOperationalSnapshot(): Promise<PersistedOperationalSna
         },
         status: order.status as OperationalStatus,
         source: order.source,
+        qrStatus: order.tableSession?.status,
+        notes: order.tableSession?.notes ?? order.notes ?? undefined,
         createdAt: order.createdAt.toISOString(),
         items: order.items.map((item) => ({
           productId: item.productId,

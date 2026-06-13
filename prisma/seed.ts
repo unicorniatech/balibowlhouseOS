@@ -1156,7 +1156,7 @@ async function main() {
     },
   });
 
-  console.log("Seed Phase 5 OK: roles, caja, SPEI, auditoría, mesas QR, proveedores, compras, costos e inventario persistidos.");
+  console.log("Seed Phase 5B OK: roles, caja, SPEI, auditoría, mesas QR, proveedores, compras, costos e inventario persistidos.");
 }
 
 main()

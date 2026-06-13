@@ -1,14 +1,16 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { CheckCircle2, Send, XCircle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { CheckCircle2, Printer, Send, XCircle } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { loadOperationalSnapshot } from "@/server/actions/operational-persistence";
 import { updateQrOrderStatus } from "@/server/actions/qr-ordering-service";
 import { formatMxCurrency, type PosOrder, usePosStore } from "@/store/pos-store";
 import { useActiveSession } from "@/store/session-store";
+import { cn } from "@/lib/utils";
 
 export function QrIncomingOrders({ orders }: { orders: PosOrder[] }) {
   const { user } = useActiveSession();
@@ -19,7 +21,7 @@ export function QrIncomingOrders({ orders }: { orders: PosOrder[] }) {
   const [isPending, startTransition] = useTransition();
   const qrOrders = orders.filter((order) => order.source === "QR_ORDER" || order.source === "QR");
 
-  function runAction(orderId: string, action: "ACCEPT" | "REJECT" | "MARK_PAID") {
+  function runAction(orderId: string, action: "ACCEPT" | "REJECT" | "MARK_PAID" | "SEND_TO_KITCHEN") {
     setPendingId(orderId);
     setMessage(null);
     startTransition(async () => {
@@ -56,21 +58,31 @@ export function QrIncomingOrders({ orders }: { orders: PosOrder[] }) {
                     <p className="font-semibold">Orden #{order.id.slice(-8)}</p>
                     <Badge>QR</Badge>
                     <Badge variant={order.payment.status === "VERIFIED" ? "default" : "secondary"}>{order.payment.status === "VERIFIED" ? "Pagado" : "Pago en caja"}</Badge>
+                    <Badge variant="outline">{order.qrStatus ?? "PENDIENTE_CAJA"}</Badge>
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {order.customerName ?? "Cliente mesa"} · {order.customerPhone ?? "sin teléfono"} · {formatMxCurrency(order.total)}
+                    {order.tableId.toUpperCase()} · {order.customerName ?? "Cliente mesa"} · {order.customerPhone ?? "sin teléfono"} · {formatMxCurrency(order.total)}
                   </p>
+                  {order.notes ? <p className="mt-1 text-xs text-muted-foreground">{order.notes}</p> : null}
                   <p className="mt-1 text-xs text-muted-foreground">{order.items.map((item) => `${item.quantity}x ${item.name}`).join(", ")}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => runAction(order.id, "ACCEPT")}>
-                    <Send className="size-4" />
+                  <Button type="button" size="sm" variant="secondary" disabled={disabled || order.qrStatus !== "PENDIENTE_CAJA"} onClick={() => runAction(order.id, "ACCEPT")}>
+                    <CheckCircle2 className="size-4" />
                     Aceptar
+                  </Button>
+                  <Button type="button" size="sm" variant="secondary" disabled={disabled || (order.qrStatus !== "ACEPTADO" && order.qrStatus !== "PAGADO")} onClick={() => runAction(order.id, "SEND_TO_KITCHEN")} data-testid="send-qr-kitchen">
+                    <Send className="size-4" />
+                    Enviar
                   </Button>
                   <Button type="button" size="sm" disabled={disabled || order.payment.status === "VERIFIED"} onClick={() => runAction(order.id, "MARK_PAID")} data-testid="mark-qr-paid">
                     <CheckCircle2 className="size-4" />
                     Pagado
                   </Button>
+                  <Link href={`/tables/ticket/${order.id}`} className={cn(buttonVariants({ size: "sm", variant: "outline" }))}>
+                    <Printer className="size-4" />
+                    Ticket
+                  </Link>
                   <Button type="button" size="sm" variant="destructive" disabled={disabled} onClick={() => runAction(order.id, "REJECT")}>
                     <XCircle className="size-4" />
                     Rechazar

@@ -12,7 +12,8 @@ function statusLabel(status: TableStatus) {
   const labels: Record<TableStatus, string> = {
     LIBRE: "Libre",
     ORDENANDO: "Ordenando",
-    PEDIDO_ENVIADO: "Pedido enviado",
+    PENDIENTE_CAJA: "Pendiente caja",
+    EN_PREPARACION: "En preparación",
     LISTO: "Listo",
     SERVIDO: "Servido",
   };
@@ -43,6 +44,7 @@ export default async function TablesPage() {
           <div className="flex flex-wrap gap-2">
             <Badge variant={snapshot.connected ? "default" : "destructive"}>{snapshot.connected ? "DB conectada" : "Offline local"}</Badge>
             <Badge variant="outline">{snapshot.tables.length} mesas</Badge>
+            <Link href="/tables/history" className={buttonVariants({ variant: "secondary" })}>Historial QR</Link>
           </div>
         </header>
 
@@ -52,7 +54,7 @@ export default async function TablesPage() {
             <CardContent className="font-mono text-3xl font-semibold">{snapshot.tables.filter((table) => table.status === "LIBRE").length}</CardContent>
           </Card>
           <Card><CardHeader><CardTitle>Ordenando</CardTitle></CardHeader><CardContent className="font-mono text-3xl font-semibold">{snapshot.tables.filter((table) => table.status === "ORDENANDO").length}</CardContent></Card>
-          <Card><CardHeader><CardTitle>Enviados</CardTitle></CardHeader><CardContent className="font-mono text-3xl font-semibold">{snapshot.tables.filter((table) => table.status === "PEDIDO_ENVIADO").length}</CardContent></Card>
+          <Card><CardHeader><CardTitle>Pendiente caja</CardTitle></CardHeader><CardContent className="font-mono text-3xl font-semibold">{snapshot.tables.filter((table) => table.status === "PENDIENTE_CAJA").length}</CardContent></Card>
           <Card><CardHeader><CardTitle>Listos</CardTitle></CardHeader><CardContent className="font-mono text-3xl font-semibold">{snapshot.tables.filter((table) => table.status === "LISTO").length}</CardContent></Card>
         </section>
 
@@ -64,12 +66,14 @@ export default async function TablesPage() {
                   <div>
                     <CardTitle>{table.name}</CardTitle>
                     <p className="mt-1 text-xs text-muted-foreground">{table.seats} lugares · {money(table.activeOrderTotal)}</p>
+                    {table.activeSessionStatus ? <p className="mt-1 text-xs text-muted-foreground">Sesión {table.activeSessionId?.slice(-6)} · {table.activeSessionStatus}</p> : null}
+                    {table.customerName ? <p className="mt-1 text-xs text-muted-foreground">{table.customerName} · {table.customerPhone ?? "sin teléfono"}</p> : null}
                   </div>
                   <Badge variant={statusVariant(table.status)}>{statusLabel(table.status)}</Badge>
                 </div>
               </CardHeader>
               <CardContent className="grid gap-3">
-                <TableAdminActions url={table.url} tableName={table.name} />
+                <TableAdminActions url={table.url} tableName={table.name} sessionId={table.activeSessionId} orderId={table.activeOrderId} />
                 <Link href={table.url} className={buttonVariants({ variant: "outline", className: "w-full" })}>
                   <QrCode className="size-4" />
                   Abrir menú

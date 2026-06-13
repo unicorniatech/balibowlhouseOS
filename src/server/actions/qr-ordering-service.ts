@@ -14,7 +14,8 @@ const printerId = "printer_cashier_mock";
 const customerTemplateId = "template_customer_ticket_mock";
 const cashierId = "user_cashier_mock";
 
-export type TableStatus = "LIBRE" | "ORDENANDO" | "PEDIDO_ENVIADO" | "LISTO" | "SERVIDO";
+export type TableStatus = "LIBRE" | "ORDENANDO" | "PENDIENTE_CAJA" | "EN_PREPARACION" | "LISTO" | "SERVIDO";
+export type QrOrderStatus = "ORDENANDO" | "PENDIENTE_CAJA" | "ACEPTADO" | "PAGADO" | "EN_PREPARACION" | "LISTO" | "SERVIDO" | "RECHAZADO";
 
 export type TableRow = {
   id: string;
@@ -23,8 +24,12 @@ export type TableRow = {
   seats: number;
   status: TableStatus;
   url: string;
+  activeSessionId: string | null;
+  activeSessionStatus: QrOrderStatus | null;
   activeOrderId: string | null;
   activeOrderTotal: number | null;
+  customerName: string | null;
+  customerPhone: string | null;
 };
 
 export type TablesSnapshot = {
@@ -63,6 +68,38 @@ export type QrActionResult = {
   orderId?: string;
 };
 
+export type QrTicketSnapshot = {
+  connected: boolean;
+  order: {
+    id: string;
+    status: string;
+    qrStatus: QrOrderStatus | null;
+    tableName: string;
+    customerName: string | null;
+    notes: string | null;
+    total: number;
+    items: Array<{ name: string; quantity: number; unitPrice: number; total: number; notes: string | null }>;
+    loyaltyQrUrl: string;
+    reviewQrUrl: string;
+  } | null;
+};
+
+export type QrHistorySnapshot = {
+  connected: boolean;
+  tables: Array<{ id: string; code: string; name: string }>;
+  rows: Array<{
+    sessionId: string;
+    tableName: string;
+    orderId: string | null;
+    status: QrOrderStatus;
+    customerName: string | null;
+    customerPhone: string | null;
+    total: number | null;
+    startedAt: string;
+    closedAt: string | null;
+  }>;
+};
+
 function normalizeTableCode(value: string) {
   const raw = value.trim().toLowerCase();
   if (!raw) return "t1";
@@ -76,6 +113,28 @@ function tableUrl(code: string) {
 
 function numberValue(value: unknown) {
   return Number(value ?? 0);
+}
+
+async function logQrEvent(name: string, payload: Record<string, unknown>, userId?: string | null) {
+  const prisma = getPrisma();
+  await prisma.eventLog.create({
+    data: {
+      tenantId,
+      branchId,
+      name,
+      category: "ordering",
+      source: "qr-ordering",
+      payload: JSON.parse(JSON.stringify(payload)),
+    },
+  });
+  await recordAuditLog({
+    userId: userId ?? null,
+    action: name.toUpperCase().replaceAll(".", "_"),
+    module: "QR_ORDERING",
+    entityName: String(payload.entityName ?? "Order"),
+    entityId: typeof payload.orderId === "string" ? payload.orderId : typeof payload.sessionId === "string" ? payload.sessionId : null,
+    after: payload,
+  });
 }
 
 async function ensureQrFoundation() {
@@ -136,11 +195,13 @@ async function ensureQrFoundation() {
   }
 }
 
-function deriveTableStatus(order?: { status: string } | null, hasOpenSession?: boolean): TableStatus {
-  if (!order) return hasOpenSession ? "ORDENANDO" : "LIBRE";
-  if (order.status === "READY") return "LISTO";
-  if (order.status === "DELIVERED") return "SERVIDO";
-  return "PEDIDO_ENVIADO";
+function deriveTableStatus(session?: { status: string; order?: { status: string } | null } | null): TableStatus {
+  if (!session) return "LIBRE";
+  if (session.status === "ORDENANDO") return "ORDENANDO";
+  if (session.status === "PENDIENTE_CAJA" || session.status === "ACEPTADO" || session.status === "PAGADO") return "PENDIENTE_CAJA";
+  if (session.status === "LISTO" || session.order?.status === "READY") return "LISTO";
+  if (session.status === "SERVIDO" || session.order?.status === "DELIVERED") return "SERVIDO";
+  return "EN_PREPARACION";
 }
 
 export async function loadTablesSnapshot(): Promise<TablesSnapshot> {
@@ -151,27 +212,33 @@ export async function loadTablesSnapshot(): Promise<TablesSnapshot> {
       where: { branchId, isActive: true },
       orderBy: { code: "asc" },
       include: {
-        qrSessions: { where: { status: "ORDERING" }, take: 1 },
-        orders: {
-          where: { status: { in: ["PENDING", "PREPARING", "READY", "DELIVERED"] } },
-          orderBy: { createdAt: "desc" },
+        tableSessions: {
+          where: { status: { notIn: ["SERVIDO", "RECHAZADO", "LIBERADA"] } },
+          orderBy: { startedAt: "desc" },
           take: 1,
+          include: { order: true },
         },
+        orders: { orderBy: { createdAt: "desc" }, take: 1 },
       },
     });
     return {
       connected: true,
       tables: tables.map((table) => {
-        const order = table.orders[0];
+        const session = table.tableSessions[0];
+        const order = session?.order ?? table.orders[0];
         return {
           id: table.id,
           code: table.code,
           name: table.name,
           seats: table.seats,
-          status: deriveTableStatus(order, table.qrSessions.length > 0),
+          status: deriveTableStatus(session),
           url: tableUrl(table.code),
+          activeSessionId: session?.id ?? null,
+          activeSessionStatus: (session?.status as QrOrderStatus | undefined) ?? null,
           activeOrderId: order?.id ?? null,
           activeOrderTotal: order ? numberValue(order.total) : null,
+          customerName: session?.customerName ?? null,
+          customerPhone: session?.customerPhone ?? null,
         };
       }),
     };
@@ -186,8 +253,12 @@ export async function loadTablesSnapshot(): Promise<TablesSnapshot> {
         seats: 2,
         status: "LIBRE",
         url: `/order?table=${index}`,
+        activeSessionId: null,
+        activeSessionStatus: null,
         activeOrderId: null,
         activeOrderTotal: null,
+        customerName: null,
+        customerPhone: null,
       })),
     };
   }
@@ -236,7 +307,7 @@ export async function loadDigitalMenuSnapshot(tableParam?: string): Promise<Digi
 }
 
 function revalidateQrFlow() {
-  for (const path of ["/tables", "/order", "/pos", "/kds", "/beverages", "/customer-display", "/audit"]) {
+  for (const path of ["/tables", "/tables/history", "/order", "/pos", "/kds", "/beverages", "/customer-display", "/audit"]) {
     try {
       revalidatePath(path);
     } catch {
@@ -264,8 +335,19 @@ export async function createQrOrder(input: QrOrderInput): Promise<QrActionResult
       return total + numberValue(defaultVariant?.price ?? fallback?.price ?? 0) * (quantities.get(product.id) ?? 1);
     }, 0);
     const orderId = `qr_order_${crypto.randomUUID()}`;
+    const sessionId = `table_session_${crypto.randomUUID()}`;
 
     await prisma.$transaction(async (tx) => {
+      await tx.tableSession.create({
+        data: {
+          id: sessionId,
+          tableId: table.id,
+          status: "PENDIENTE_CAJA",
+          customerName: input.customerName?.trim() || null,
+          customerPhone: input.customerPhone?.trim() || null,
+          notes: input.notes?.trim() || null,
+        },
+      });
       await tx.order.create({
         data: {
           id: orderId,
@@ -306,6 +388,7 @@ export async function createQrOrder(input: QrOrderInput): Promise<QrActionResult
           },
         },
       });
+      await tx.tableSession.update({ where: { id: sessionId }, data: { orderId } });
       await tx.qrSession.upsert({
         where: { token: `qr-${table.code}` },
         update: { tableId: table.id, status: "ORDER_SENT" },
@@ -321,32 +404,7 @@ export async function createQrOrder(input: QrOrderInput): Promise<QrActionResult
       paymentVerified: false,
     });
 
-    const orderItems = await prisma.orderItem.findMany({ where: { orderId } });
-    const kitchenItems = orderItems.filter((item) => item.routeTarget === "KITCHEN" || item.routeTarget === "BOTH");
-    const beverageItems = orderItems.filter((item) => item.routeTarget === "BEVERAGE" || item.routeTarget === "BOTH");
     await Promise.all([
-      kitchenItems.length
-        ? prisma.kitchenTicket.create({
-            data: {
-              id: `${orderId}_kitchen_ticket`,
-              orderId,
-              kitchenStationId,
-              status: "PENDING",
-              items: { create: kitchenItems.map((item) => ({ id: `${orderId}_kitchen_${item.id}`, orderItemId: item.id, status: "PENDING" })) },
-            },
-          })
-        : Promise.resolve(),
-      beverageItems.length
-        ? prisma.kitchenTicket.create({
-            data: {
-              id: `${orderId}_beverage_ticket`,
-              orderId,
-              beverageStationId,
-              status: "PENDING",
-              items: { create: beverageItems.map((item) => ({ id: `${orderId}_beverage_${item.id}`, orderItemId: item.id, status: "PENDING" })) },
-            },
-          })
-        : Promise.resolve(),
       prisma.printJob.create({
         data: {
           id: `${orderId}_print_customer`,
@@ -376,14 +434,8 @@ export async function createQrOrder(input: QrOrderInput): Promise<QrActionResult
       }),
     ]);
 
-    await recordAuditLog({
-      userId: null,
-      action: "QR_ORDER_CREATED",
-      module: "QR_ORDERING",
-      entityName: "Order",
-      entityId: orderId,
-      after: { orderId, tableCode: table.code, total: subtotal, source: "QR_ORDER" },
-    });
+    await logQrEvent("qr.session.started", { entityName: "TableSession", sessionId, orderId, tableId: table.id, tableCode: table.code });
+    await logQrEvent("qr.order.submitted", { entityName: "Order", sessionId, orderId, tableId: table.id, tableCode: table.code, total: subtotal, source: "QR_ORDER", status: "PENDIENTE_CAJA" });
 
     revalidateQrFlow();
     return { ok: true, message: `Pedido enviado desde ${table.name}. Paga en caja para sumar puntos.`, orderId };
@@ -393,33 +445,165 @@ export async function createQrOrder(input: QrOrderInput): Promise<QrActionResult
   }
 }
 
-export async function updateQrOrderStatus(input: { orderId: string; action: "ACCEPT" | "REJECT" | "MARK_PAID"; userId: string }): Promise<QrActionResult> {
+async function createOperationalTickets(orderId: string) {
+  const prisma = getPrisma();
+  const existing = await prisma.kitchenTicket.findMany({ where: { orderId } });
+  if (existing.length > 0) return false;
+  const orderItems = await prisma.orderItem.findMany({ where: { orderId } });
+  const kitchenItems = orderItems.filter((item) => item.routeTarget === "KITCHEN" || item.routeTarget === "BOTH");
+  const beverageItems = orderItems.filter((item) => item.routeTarget === "BEVERAGE" || item.routeTarget === "BOTH");
+  await Promise.all([
+    kitchenItems.length
+      ? prisma.kitchenTicket.create({
+          data: {
+            id: `${orderId}_kitchen_ticket`,
+            orderId,
+            kitchenStationId,
+            status: "PENDING",
+            items: { create: kitchenItems.map((item) => ({ id: `${orderId}_kitchen_${item.id}`, orderItemId: item.id, status: "PENDING" })) },
+          },
+        })
+      : Promise.resolve(),
+    beverageItems.length
+      ? prisma.kitchenTicket.create({
+          data: {
+            id: `${orderId}_beverage_ticket`,
+            orderId,
+            beverageStationId,
+            status: "PENDING",
+            items: { create: beverageItems.map((item) => ({ id: `${orderId}_beverage_${item.id}`, orderItemId: item.id, status: "PENDING" })) },
+          },
+        })
+      : Promise.resolve(),
+  ]);
+  return true;
+}
+
+export async function updateQrOrderStatus(input: { orderId: string; action: "ACCEPT" | "REJECT" | "MARK_PAID" | "SEND_TO_KITCHEN"; userId: string }): Promise<QrActionResult> {
   try {
     const prisma = getPrisma();
-    const order = await prisma.order.findUnique({ where: { id: input.orderId }, include: { payments: true } });
+    const order = await prisma.order.findUnique({ where: { id: input.orderId }, include: { payments: true, tableSession: true } });
     if (!order) return { ok: false, message: "Pedido no encontrado." };
+    const session = order.tableSession;
+    if (!session) return { ok: false, message: "Pedido QR sin sesión de mesa." };
+    if (session.status === "RECHAZADO") return { ok: false, message: "No puedes operar un pedido rechazado." };
     if (input.action === "REJECT") {
+      if (session.status === "EN_PREPARACION" || session.status === "LISTO" || session.status === "SERVIDO") return { ok: false, message: "No puedes rechazar un pedido ya enviado a preparación." };
       await prisma.order.update({ where: { id: order.id }, data: { status: "CANCELLED", notes: `${order.notes ?? ""} · Rechazado en POS`.trim() } });
-      await recordAuditLog({ userId: input.userId, action: "QR_ORDER_REJECTED", module: "POS", entityName: "Order", entityId: order.id, after: { status: "CANCELLED" } });
+      await prisma.tableSession.update({ where: { id: session.id }, data: { status: "RECHAZADO", closedAt: new Date() } });
+      await logQrEvent("qr.order.rejected", { entityName: "Order", sessionId: session.id, orderId: order.id, status: "RECHAZADO" }, input.userId);
       revalidateQrFlow();
       return { ok: true, message: "Pedido QR rechazado." };
     }
     if (input.action === "MARK_PAID") {
+      if (session.status !== "ACEPTADO" && session.status !== "PAGADO" && session.status !== "EN_PREPARACION") return { ok: false, message: "Primero acepta el pedido en caja." };
       const payment = order.payments[0];
       if (payment) await prisma.payment.update({ where: { id: payment.id }, data: { status: "VERIFIED" } });
+      if (session.status !== "EN_PREPARACION") await prisma.tableSession.update({ where: { id: session.id }, data: { status: "PAGADO" } });
       await awardSalePointsForVerifiedOrder(order.id);
-      await recordAuditLog({ userId: input.userId, action: "QR_ORDER_MARKED_PAID", module: "POS", entityName: "Order", entityId: order.id, after: { payment: "VERIFIED" } });
+      await logQrEvent("qr.order.paid", { entityName: "Order", sessionId: session.id, orderId: order.id, payment: "VERIFIED" }, input.userId);
       revalidateQrFlow();
       return { ok: true, message: "Pedido QR marcado como pagado." };
     }
-    await prisma.eventLog.create({
-      data: { tenantId, branchId, name: "qr_order.accepted", category: "ordering", source: "pos", payload: { orderId: order.id } },
-    });
-    await recordAuditLog({ userId: input.userId, action: "QR_ORDER_ACCEPTED", module: "POS", entityName: "Order", entityId: order.id, after: { status: order.status } });
+    if (input.action === "SEND_TO_KITCHEN") {
+      if (session.status !== "ACEPTADO" && session.status !== "PAGADO") return { ok: false, message: "Primero acepta el pedido antes de enviarlo a cocina/barra." };
+      const created = await createOperationalTickets(order.id);
+      if (!created) return { ok: false, message: "Este pedido ya fue enviado a cocina/barra." };
+      await prisma.tableSession.update({ where: { id: session.id }, data: { status: "EN_PREPARACION" } });
+      await prisma.order.update({ where: { id: order.id }, data: { status: "PENDING" } });
+      await logQrEvent("qr.order.sent_to_kitchen", { entityName: "Order", sessionId: session.id, orderId: order.id, status: "EN_PREPARACION" }, input.userId);
+      revalidateQrFlow();
+      return { ok: true, message: "Pedido enviado a cocina/barra." };
+    }
+    if (session.status !== "PENDIENTE_CAJA") return { ok: false, message: "Este pedido ya fue aceptado o resuelto." };
+    await prisma.tableSession.update({ where: { id: session.id }, data: { status: "ACEPTADO" } });
+    await logQrEvent("qr.order.accepted", { entityName: "Order", sessionId: session.id, orderId: order.id, status: "ACEPTADO" }, input.userId);
     revalidateQrFlow();
-    return { ok: true, message: "Pedido QR aceptado y enviado a cocina/barra." };
+    return { ok: true, message: "Pedido QR aceptado por caja." };
   } catch (error) {
     console.error("QR order status failed", error);
     return { ok: false, message: "No se pudo actualizar el pedido QR." };
+  }
+}
+
+export async function releaseTableSession(input: { sessionId: string; userId: string; role: string }): Promise<QrActionResult> {
+  try {
+    const prisma = getPrisma();
+    const session = await prisma.tableSession.findUnique({ where: { id: input.sessionId }, include: { order: true, table: true } });
+    if (!session) return { ok: false, message: "Sesión no encontrada." };
+    const resolved = session.status === "SERVIDO" || session.status === "RECHAZADO";
+    const privileged = input.role === "OWNER" || input.role === "ADMIN";
+    if (!resolved && !privileged) return { ok: false, message: "No puedes liberar una mesa con pedido activo sin resolver." };
+    await prisma.tableSession.update({ where: { id: session.id }, data: { status: "SERVIDO", closedAt: new Date() } });
+    if (session.orderId) await prisma.order.update({ where: { id: session.orderId }, data: { status: "DELIVERED" } });
+    await logQrEvent("qr.table.released", { entityName: "TableSession", sessionId: session.id, orderId: session.orderId, tableCode: session.table.code, status: "SERVIDO" }, input.userId);
+    revalidateQrFlow();
+    return { ok: true, message: `${session.table.name} liberada.` };
+  } catch (error) {
+    console.error("QR table release failed", error);
+    return { ok: false, message: "No se pudo liberar la mesa." };
+  }
+}
+
+export async function loadQrTicketSnapshot(orderId: string): Promise<QrTicketSnapshot> {
+  try {
+    const prisma = getPrisma();
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        table: true,
+        tableSession: true,
+        items: true,
+        printJobs: true,
+      },
+    });
+    if (!order) return { connected: true, order: null };
+    const payload = order.printJobs[0]?.payload as { loyaltyQrUrl?: string; reviewQrUrl?: string } | undefined;
+    return {
+      connected: true,
+      order: {
+        id: order.id,
+        status: order.status,
+        qrStatus: (order.tableSession?.status as QrOrderStatus | undefined) ?? null,
+        tableName: order.table?.name ?? "Mesa",
+        customerName: order.tableSession?.customerName ?? null,
+        notes: order.tableSession?.notes ?? order.notes,
+        total: numberValue(order.total),
+        items: order.items.map((item) => ({ name: item.nameSnapshot, quantity: item.quantity, unitPrice: numberValue(item.unitPrice), total: numberValue(item.total), notes: item.notes })),
+        loyaltyQrUrl: payload?.loyaltyQrUrl ?? `/club?order=${order.id}`,
+        reviewQrUrl: payload?.reviewQrUrl ?? `/reviews?order=${order.id}`,
+      },
+    };
+  } catch (error) {
+    console.error("QR ticket fallback", error);
+    return { connected: false, order: null };
+  }
+}
+
+export async function loadQrHistorySnapshot(): Promise<QrHistorySnapshot> {
+  try {
+    const prisma = getPrisma();
+    const [tables, sessions] = await Promise.all([
+      prisma.diningTable.findMany({ where: { branchId }, orderBy: { code: "asc" } }),
+      prisma.tableSession.findMany({ orderBy: { startedAt: "desc" }, take: 120, include: { table: true, order: true } }),
+    ]);
+    return {
+      connected: true,
+      tables: tables.map((table) => ({ id: table.id, code: table.code, name: table.name })),
+      rows: sessions.map((session) => ({
+        sessionId: session.id,
+        tableName: session.table.name,
+        orderId: session.orderId,
+        status: session.status as QrOrderStatus,
+        customerName: session.customerName,
+        customerPhone: session.customerPhone,
+        total: session.order ? numberValue(session.order.total) : null,
+        startedAt: session.startedAt.toISOString(),
+        closedAt: session.closedAt?.toISOString() ?? null,
+      })),
+    };
+  } catch (error) {
+    console.error("QR history fallback", error);
+    return { connected: false, tables: [], rows: [] };
   }
 }
