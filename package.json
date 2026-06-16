@@ -16,6 +16,8 @@
     "local:install": "powershell -ExecutionPolicy Bypass -File scripts/windows/install-local.ps1",
     "local:start": "powershell -ExecutionPolicy Bypass -File scripts/windows/start-local.ps1",
     "local:backup": "powershell -ExecutionPolicy Bypass -File scripts/windows/backup-local.ps1",
+    "local:start:production": "powershell -ExecutionPolicy Bypass -File scripts/windows/start-production-local.ps1",
+    "local:restore": "powershell -ExecutionPolicy Bypass -File scripts/windows/restore-local.ps1",
     "prisma:generate": "prisma generate",
     "prisma:validate": "prisma validate",
     "prisma:push": "prisma db push"

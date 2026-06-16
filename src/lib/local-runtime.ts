@@ -1,4 +1,5 @@
 import packageJson from "../../package.json";
+import { networkInterfaces } from "node:os";
 
 export type LocalRuntimeConfig = {
   appBaseUrl: string;
@@ -30,4 +31,17 @@ export function localLanUrl(path: string) {
   const config = getLocalRuntimeConfig();
   const normalized = path.startsWith("/") ? path : `/${path}`;
   return `http://${config.lanHost}:3000${normalized}`;
+}
+
+export function getDetectedLanAddresses() {
+  return Object.entries(networkInterfaces())
+    .flatMap(([name, addresses]) =>
+      (addresses ?? []).map((address) => ({
+        name,
+        address: address.address,
+        family: address.family,
+        internal: address.internal,
+      })),
+    )
+    .filter((address) => address.family === "IPv4" && !address.internal);
 }

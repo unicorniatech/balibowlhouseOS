@@ -21,6 +21,9 @@ if (-not (Test-Path $env:BACKUP_PATH)) {
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw "Docker no esta disponible." }
 
 $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$logDir = Join-Path $Root "logs"
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$backupLog = Join-Path $logDir "backup.log"
 $fileName = "balibowlhouse-postgres-$timestamp.dump"
 $target = Join-Path $env:BACKUP_PATH $fileName
 $container = "balibowlhouse-postgres-production"
@@ -28,11 +31,13 @@ $dbUser = if ($env:POSTGRES_USER) { $env:POSTGRES_USER } else { "balibowlhouse" 
 $dbName = if ($env:POSTGRES_DB) { $env:POSTGRES_DB } else { "balibowlhouse_os_local" }
 
 Write-Host "Creando backup PostgreSQL..." -ForegroundColor Cyan
+Add-Content -Path $backupLog -Value "[$(Get-Date -Format "yyyy-MM-dd HH:mm:ss")] Iniciando backup a $target"
 $containerFile = "/tmp/$fileName"
-docker exec $container pg_dump -U $dbUser -d $dbName -Fc -f $containerFile
-docker cp "${container}:$containerFile" $target
+docker exec $container pg_dump -U $dbUser -d $dbName -Fc -f $containerFile *>&1 | Tee-Object -FilePath $backupLog -Append
+docker cp "${container}:$containerFile" $target *>&1 | Tee-Object -FilePath $backupLog -Append
 docker exec $container rm -f $containerFile | Out-Null
 
 if (-not (Test-Path $target)) { throw "No se pudo crear el backup." }
 Write-Host "Backup creado:" -ForegroundColor Green
 Write-Host $target
+Write-Host "Log: $backupLog"
